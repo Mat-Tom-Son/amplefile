@@ -323,6 +323,10 @@ impl FileSearch {
         self.ordinary.len()
     }
 
+    fn result_count(&self) -> usize {
+        self.work.ranked.len() + self.ordinary_count()
+    }
+
     fn hit(&self, index: usize) -> &Hit {
         let Some(index) = index.checked_sub(self.work.ranked.len()) else {
             return &self.work.ranked[index];
@@ -333,8 +337,9 @@ impl FileSearch {
     pub(super) fn status(&self) -> String {
         search_status(
             self.ordinary_count(),
+            self.work.ranked.len(),
             self.chosen.is_some(),
-            self.running,
+            self.is_searching(),
             self.limited || self.stopped,
         )
     }
@@ -356,17 +361,28 @@ fn grouped_count(count: usize) -> String {
     }
 }
 
-fn search_status(count: usize, selected: bool, running: bool, paused: bool) -> String {
+fn search_status(
+    ordinary: usize,
+    ranked: usize,
+    selected: bool,
+    running: bool,
+    paused: bool,
+) -> String {
+    // A file can have a ranked excerpt and an ordinary match. Count the
+    // selectable results, without implying they're distinct files.
+    let count = ordinary + ranked;
     let formatted = grouped_count(count);
+    let plural = if ranked > 0 { "results" } else { "items" };
     match (running, paused, count, selected) {
         (true, _, 0, _) => "Searching…".into(),
         (true, _, _, _) => format!("Searching… {formatted} found"),
         (_, true, 0, _) => "Search stopped".into(),
         (_, true, _, true) => format!("1 of {formatted}+ selected"),
-        (_, true, _, false) => format!("{formatted}+ items"),
+        (_, true, _, false) => format!("{formatted}+ {plural}"),
         (_, _, _, true) => format!("1 of {formatted} selected"),
+        (_, _, 1, false) if ranked > 0 => "1 result".into(),
         (_, _, 1, false) => "1 item".into(),
-        _ => format!("{formatted} items"),
+        _ => format!("{formatted} {plural}"),
     }
 }
 
@@ -384,7 +400,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = self.search.work.ranked.len() + self.search.ordinary_count();
+        let count = self.search.result_count();
         let current = self
             .search
             .chosen

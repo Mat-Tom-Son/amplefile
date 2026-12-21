@@ -1,6 +1,49 @@
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 use std::{io, os::unix::net::UnixStream, path::Path};
 
+/// Darwin rejects SO_RCVTIMEO once the writer has closed its socket, even
+/// when the entire reply is still queued. Only allow a read without changing
+/// the timeout if the next read can return data or EOF immediately.
+pub fn set_read_timeout(stream: &UnixStream, timeout: std::time::Duration) -> io::Result<()> {
+    let result = stream.set_read_timeout(Some(timeout));
+    #[cfg(target_os = "macos")]
+    if !timeout.is_zero()
+        && let Err(error) = &result
+        && error.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error())
+    {
+        use net::RecvFlags;
+        if net::recv(
+            stream,
+            &mut [0u8; 1][..],
+            RecvFlags::PEEK | RecvFlags::DONTWAIT,
+        )
+        .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    result
+}
+
+#[test]
+fn a_fast_peer_can_close_before_the_reader_arms_its_timeout() -> io::Result<()> {
+    use std::{
+        io::{Read, Write},
+        time::Duration,
+    };
+    let (mut tx, mut rx) = UnixStream::pair()?;
+    tx.write_all(b"ok")?;
+    drop(tx);
+    let mut body = [0; 2];
+    set_read_timeout(&rx, Duration::from_secs(1))?;
+    rx.read_exact(&mut body)?;
+    assert_eq!(&body, b"ok");
+    set_read_timeout(&rx, Duration::from_secs(1))?;
+    assert_eq!(rx.read(&mut body)?, 0);
+    assert!(set_read_timeout(&rx, Duration::ZERO).is_err());
+    Ok(())
+}
+
 /// Try the listener's backlog once. The returned stream uses blocking I/O.
 pub fn try_connect(path: &Path) -> io::Result<UnixStream> {
     #[cfg(target_os = "linux")]

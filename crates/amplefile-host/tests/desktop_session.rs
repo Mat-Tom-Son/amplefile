@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
+#[path = "../../amplefile-core/tests/support/recovery_metadata.rs"]
+mod recovery_metadata;
 
 #[test]
 fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> {
@@ -536,6 +538,7 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
     let ordinary = root.join("notes.txt");
     let link = root.join("note-link");
     fs::write(&ordinary, "original notes")?;
+    let preserve = recovery_metadata::needs_original(&ordinary)?;
     std::os::unix::fs::symlink("notes.txt", &link)?;
     let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
 
@@ -574,9 +577,13 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
     assert_ne!(rows[0]["receiptId"], rows[1]["receiptId"]);
     assert_eq!(
         report(&rows[0])?,
-        serde_json::json!({
-            "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
-        })
+        if preserve {
+            json!({"kind":"recently-deleted-entry","value":rows[0]["recovery"]["entryId"]})
+        } else {
+            serde_json::json!({
+                "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
+            })
+        }
     );
     assert_eq!(
         report(&rows[1])?,
@@ -585,8 +592,15 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
         })
     );
     let records = amplefile_core::list_recently_deleted(&state)?;
-    assert_eq!(records.entries.len(), 1);
-    assert_eq!(records.entries[0]["receiptId"], rows[1]["receiptId"]);
+    assert_eq!(records.entries.len(), 1 + usize::from(preserve));
+    for row in &rows[usize::from(!preserve)..] {
+        assert!(
+            records
+                .entries
+                .iter()
+                .any(|entry| entry["receiptId"] == row["receiptId"])
+        );
+    }
     assert!(!ordinary.exists());
     assert!(!link.is_symlink());
 
@@ -1193,6 +1207,7 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent() -> io::R
 #[test]
 fn desktop_import_refuses_unsupported_presets_without_changing_appearance() -> io::Result<()> {
     use amplefile_host::AppearanceAct;
+    #[cfg(not(target_os = "macos"))]
     use rustix::fs::{CWD, Mode, mkfifoat};
     use serde_json::json;
 
@@ -1226,6 +1241,15 @@ fn desktop_import_refuses_unsupported_presets_without_changing_appearance() -> i
     let symlink = dir.path().join("link");
     std::os::unix::fs::symlink(&proposal, &symlink)?;
     let fifo = dir.path().join("fifo");
+    #[cfg(target_os = "macos")]
+    assert!(
+        Command::new("/usr/bin/mkfifo")
+            .args(["-m", "600"])
+            .arg(&fifo)
+            .status()?
+            .success()
+    );
+    #[cfg(not(target_os = "macos"))]
     mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR)?;
     let big = dir.path().join("too-large");
     fs::File::create(&big)?.set_len(850_001)?;
@@ -2960,6 +2984,7 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
     for path in &paths {
         fs::write(path, path.file_name().unwrap().as_encoded_bytes())?;
     }
+    let preserve = recovery_metadata::needs_original(&paths[0])?;
     let (_session, window, _) = start(&state, &home, &home.join("data"))?;
     let deleted = window.window_action(WindowAction::Trash {
         paths: paths.to_vec(),
@@ -2971,11 +2996,21 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
     let rows = deleted["recoveries"].as_array().unwrap();
     assert_eq!(rows.len(), 3);
     assert!(rows.iter().all(|row| row["safetyCheckpointId"] == *id));
-    window.window_action(WindowAction::RestoreHistory {
-        folder: folder.id,
-        version: id.clone(),
-        path: None,
-    })?;
+    if preserve {
+        for row in rows {
+            assert_eq!(row["recovery"]["kind"], "recently-deleted");
+            amplefile_core::restore_recently_deleted(
+                &state,
+                row["recovery"]["entryId"].as_str().unwrap(),
+            )?;
+        }
+    } else {
+        window.window_action(WindowAction::RestoreHistory {
+            folder: folder.id,
+            version: id.clone(),
+            path: None,
+        })?;
+    }
     for path in &paths {
         assert_eq!(
             fs::read(path)?,
@@ -2998,7 +3033,7 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
         .parse()
         .unwrap();
     let undo = window.window_action(WindowAction::ReverseFileChange { token })?;
-    assert_eq!(undo["completed"], 1);
+    assert_eq!(undo["completed"], if preserve { paths.len() } else { 1 });
     assert_ne!(undo["partial"], true);
     assert!(paths.iter().all(|path| path.is_file()));
     Ok(())

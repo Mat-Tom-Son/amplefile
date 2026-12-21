@@ -1,0 +1,205 @@
+//! Native file selections use one URL per pasteboard item, as in Finder.
+//! A Cut is private to this process and expires with the pasteboard generation.
+use super::*;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeFileURL};
+use objc2_foundation::{NSArray, NSString};
+use std::os::unix::fs::MetadataExt;
+use url::Url;
+
+struct Cut {
+    generation: isize,
+    files: Selection,
+    identities: Vec<(u64, u64)>,
+}
+impl Global for Cut {}
+
+fn identities(paths: &[PathBuf]) -> io::Result<Vec<(u64, u64)>> {
+    paths
+        .iter()
+        .map(|path| {
+            let meta = path.symlink_metadata()?;
+            Ok((meta.dev(), meta.ino()))
+        })
+        .collect()
+}
+
+pub fn install(_: &Window, _: &mut App) {}
+
+pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
+    let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
+    forget_cut(cx);
+    Ok(())
+}
+
+fn write_files(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<isize> {
+    let mut items = Vec::with_capacity(paths.len());
+    for path in paths {
+        let url = Url::from_file_path(path)
+            .map_err(|_| io::Error::other("Copy requires an absolute path."))?;
+        let item = NSPasteboardItem::new();
+        if !item.setString_forType(&NSString::from_str(url.as_str()), unsafe {
+            NSPasteboardTypeFileURL
+        }) {
+            return Err(io::Error::other("Could not prepare the files for Finder."));
+        }
+        items.push(ProtocolObject::from_retained(item));
+    }
+    if items.is_empty() {
+        return Err(io::Error::other("Choose files to copy."));
+    }
+    let items = NSArray::from_retained_slice(&items);
+    let generation = board.clearContents();
+    if !board.writeObjects(&items) || board.changeCount() != generation {
+        return Err(io::Error::other("Could not copy the selection. Try again."));
+    }
+    Ok(generation)
+}
+
+fn read_files(board: &NSPasteboard, generation: isize) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    if let Some(items) = board.pasteboardItems() {
+        for item in items.iter() {
+            let Some(value) = item.stringForType(unsafe { NSPasteboardTypeFileURL }) else {
+                // Do not infer a file selection from plain text or paste only
+                // part of a mixed selection.
+                return Ok(Vec::new());
+            };
+            let path = Url::parse(&value.to_string())
+                .ok()
+                .filter(|url| {
+                    url.scheme() == "file" && url.query().is_none() && url.fragment().is_none()
+                })
+                .and_then(|url| url.to_file_path().ok())
+                .filter(|p| p.is_absolute() && !p.as_os_str().as_encoded_bytes().contains(&0))
+                .ok_or_else(|| {
+                    io::Error::other("The clipboard contains an invalid file location.")
+                })?;
+            paths.push(path);
+        }
+    }
+    if board.changeCount() != generation {
+        return Err(io::Error::other("The clipboard changed. Paste again."));
+    }
+    Ok(paths)
+}
+
+fn forget_cut(cx: &mut App) {
+    if cx.try_global::<Cut>().is_some() {
+        cx.remove_global::<Cut>();
+        cx.refresh_windows();
+    }
+}
+
+pub fn write(paths: Vec<PathBuf>, cut: bool, cx: &mut App) -> io::Result<()> {
+    let pinned = cut.then(|| identities(&paths)).transpose()?;
+    let generation = write_files(&NSPasteboard::generalPasteboard(), &paths)?;
+    forget_cut(cx);
+    if let Some(identities) = pinned {
+        cx.set_global(Cut {
+            generation,
+            files: Selection {
+                paths,
+                cut,
+                token: Some(Uuid::new_v4().to_string()),
+            },
+            identities,
+        });
+        cx.refresh_windows();
+    }
+    Ok(())
+}
+
+pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
+    let board = NSPasteboard::generalPasteboard();
+    let generation = board.changeCount();
+    if let Some(cut) = cx.try_global::<Cut>()
+        && cut.generation == generation
+    {
+        if identities(&cut.files.paths).is_ok_and(|ids| ids == cut.identities) {
+            return Task::ready(Ok(cut.files.clone()));
+        }
+        let _ = cancel(None, cx);
+        return Task::ready(Err(io::Error::other(
+            "A cut item changed. Cut the files again.",
+        )));
+    }
+    forget_cut(cx);
+    Task::ready(read_files(&board, generation).map(|paths| Selection {
+        paths,
+        cut: false,
+        token: Some(format!("pasteboard-{generation}")),
+    }))
+}
+
+pub fn consumed(selection: &Selection, cx: &mut App) -> io::Result<()> {
+    if selection.cut
+        && let Some(token) = selection.token.as_deref()
+    {
+        cancel(Some(token), cx)?;
+    }
+    Ok(())
+}
+
+fn clear_if_current(board: &NSPasteboard, generation: isize) {
+    if board.changeCount() == generation {
+        board.clearContents();
+    }
+}
+
+pub fn cancel(token: Option<&str>, cx: &mut App) -> io::Result<()> {
+    if let Some(cut) = cx.try_global::<Cut>()
+        && token.is_none_or(|t| Some(t) == cut.files.token.as_deref())
+    {
+        clear_if_current(&NSPasteboard::generalPasteboard(), cut.generation);
+        forget_cut(cx);
+    }
+    Ok(())
+}
+
+pub fn has_cut(cx: &App) -> bool {
+    cx.try_global::<Cut>()
+        .is_some_and(|cut| cut.generation == NSPasteboard::generalPasteboard().changeCount())
+}
+
+pub fn is_cut(path: &Path, cx: &App) -> bool {
+    cx.try_global::<Cut>()
+        .is_some_and(|cut| cut.files.paths.iter().any(|p| p == path) && has_cut(cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finder_items_round_trip_and_a_fresh_copy_survives_cancel() -> io::Result<()> {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let paths = [
+            PathBuf::from("/tmp/one two#%.txt"),
+            PathBuf::from("/tmp/ 🦊.txt "),
+        ];
+        let first = write_files(&board, &paths)?;
+        assert_eq!(board.pasteboardItems().unwrap().len(), 2);
+        assert_eq!(read_files(&board, first)?, paths);
+        let second = write_files(&board, &paths)?;
+        assert_ne!(first, second);
+        clear_if_current(&board, first);
+        assert!(read_files(&board, first).is_err());
+        assert_eq!(read_files(&board, second)?, paths);
+        clear_if_current(&board, second);
+        assert!(read_files(&board, board.changeCount())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn text_that_looks_like_a_file_url_is_not_a_file() -> io::Result<()> {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let text = NSString::from_str("file:///tmp/plain");
+        board.clearContents();
+        assert!(board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*text)])));
+        assert!(read_files(&board, board.changeCount())?.is_empty());
+        board.clearContents();
+        Ok(())
+    }
+}

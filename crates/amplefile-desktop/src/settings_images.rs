@@ -1,5 +1,5 @@
 use super::*;
-use amplefile_desktop::ui::{icons, tokens};
+use amplefile_desktop::ui::ModelCatalog;
 use amplefile_engine::ImageModelChoice;
 
 pub(super) struct ImageOption {
@@ -457,6 +457,7 @@ impl Settings {
             label.to_owned(),
             None,
             choices.len() > 1,
+            open,
         )
         .accessible_as(Role::ComboBox, "Image Model")
         .accessible_properties({
@@ -497,22 +498,23 @@ impl Settings {
                     continue;
                 }
                 any = true;
-                list =
-                    list.child(
-                        Button::new(("image-model", n))
-                            .ghost()
-                            .compact()
-                            .justify_start()
-                            .accessible_as(Role::RadioButton, format!("Image Model, {name}"))
-                            .accessible_properties(move |node| node.set_toggled(selected.into()))
-                            .label(name)
-                            .when(selected, |b| {
-                                b.child(icons::glyph("check", tokens::SPACE_12))
-                            })
-                            .on_click(cx.listener(move |s, _, _, cx| {
+                let id = ("image-model", n);
+                list = list.child(
+                    Description::new(id, Role::RadioButton, format!("Image Model, {name}"))
+                        .properties(move |node| node.set_toggled(selected.into()))
+                        .press(
+                            ModelCatalog::option(
+                                crate::appearance::overlay_ui(),
+                                id,
+                                name.clone(),
+                                selected,
+                            )
+                            .tooltip(move |_, cx| crate::controls::tooltip(name.clone(), cx)),
+                            cx.listener(move |s, _, _, cx| {
                                 s.choose_image_model(choice.clone(), cx)
-                            })),
-                    );
+                            }),
+                        ),
+                );
             }
             if !any {
                 list = list.child(note("No matching models"));
@@ -522,6 +524,7 @@ impl Settings {
                     .with_parent(page_panel_id())
                     .wrap(
                         col()
+                            .min_h_0()
                             .w(SETTINGS_MODEL_MENU_WIDTH)
                             .child(semantics::input(
                                 "image-model-search",
@@ -532,7 +535,8 @@ impl Settings {
                                     crate::appearance::ui(),
                                     FieldKind::Settings,
                                     Input::new(&self.filter),
-                                ),
+                                )
+                                .flex_shrink_0(),
                             ))
                             .child(
                                 Description::new("image-model-list", Role::ListBox, "Image Models")

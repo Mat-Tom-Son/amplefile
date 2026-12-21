@@ -51,7 +51,7 @@ impl SearchMatch {
                 Hsla::from(gpui::rgb(super::colors::SEARCH_MATCH)).opacity(0.42)
             },
         });
-        ui.ellipsized(excerpt, Text::Body, false, mark)
+        ui.ellipsized(excerpt, Text::Body, super::ellipsis::Trim::End, mark)
     }
 }
 

@@ -618,7 +618,8 @@ mod journal_tests {
                     surface: "main-window",
                     parent: None,
                     automation_title: None,
-                }
+                },
+                None,
             )?,
             rid
         );

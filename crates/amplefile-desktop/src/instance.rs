@@ -260,7 +260,7 @@ fn lock_or_forward(
     serde_json::to_writer(&mut socket, intent)?;
     socket.shutdown(std::net::Shutdown::Write)?;
     // A valid launch waits for space under the same deadline as connecting.
-    socket.set_read_timeout(Some(remaining()?))?;
+    amplefile_platform::unix_socket::set_read_timeout(&socket, remaining()?)?;
     let mut ack = [0; 1];
     socket.read_exact(&mut ack).map_err(|error| {
         if matches!(

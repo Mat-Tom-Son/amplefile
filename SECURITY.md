@@ -67,6 +67,26 @@ See [Worker tools](docs/worker-tools.md).
 
 ### Computer Control
 
+The [Rust Mac preview](docs/native-rust.md#build-the-apple-silicon-preview)
+uses its own signed helper and separate macOS grants. It checks the active
+turn and selected window before dispatch. Pointer input moves the shared
+cursor. If a gesture stops partway through, check the result before retrying.
+The helper releases held buttons and keys during ordinary cancellation.
+Protected inputs and macOS Secure Input block keyboard events. Keyboard
+events normally target the observed process. For AppKit file panels and
+their path sheets, macOS routes the keys through the foreground session.
+The helper checks the active process, focused control and same-process
+sheet ancestry before dispatch. A focus change after posting can still
+race system delivery. Check the new dialog before confirming a selection.
+A temporary
+mouse listener checks both the event marker and the originating process.
+A disabled listener interrupts the gesture. A disposable profile can reuse
+the installed helper executable after a signature and digest check. Each Engine
+has a separate socket and turn leases. The helper verifies its Engine’s signed
+code identity on each connection.
+
+The following details describe the Electron app.
+
 Computer Control gives a Chat the same full-user authority as the harness's
 own tools: it can see the screen and use the mouse and keyboard. Its tools
 reach whichever harness runs the Chat through the app's own tool server, on

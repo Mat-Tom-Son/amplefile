@@ -356,49 +356,10 @@ impl RenderOnce for StepChevron {
 /// A focus ring grows from the transparent zero-width shadow used by CSS.
 #[derive(IntoElement)]
 pub struct QuestionField {
+    pub disabled: bool,
     pub id: ElementId,
     pub focus: gpui::FocusHandle,
     pub input: AnyElement,
-}
-
-pub fn question_choice(
-    button: crate::controls::Button,
-    selected: bool,
-    cx: &gpui::App,
-) -> crate::controls::Button {
-    use crate::appearance::{rgb, theme::Color};
-    use gpui_component::button::{ButtonCustomVariant, ButtonVariant};
-
-    let accent = appearance::chat_ui().palette.accent;
-    let fill = |a| gpui::Rgba { a, ..accent }.into();
-    let tint = ButtonCustomVariant::new(cx)
-        .color(fill(0.08))
-        .foreground(rgb(Color::Text).into())
-        .hover(fill(0.16))
-        .active(fill(0.16))
-        .border(fill(if selected { 1. } else { 0.55 }));
-    button
-        .command_variant(ButtonVariant::Custom(tint))
-        .rounded_md()
-}
-
-pub fn question_choice_inset() -> impl IntoElement {
-    let accent = appearance::chat_ui().palette.accent;
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            window.paint_quad(gpui::quad(
-                bounds.dilate(-BORDER),
-                SPACE_6,
-                gpui::transparent_black(),
-                BORDER,
-                accent,
-                gpui::BorderStyle::Solid,
-            ));
-        },
-    )
-    .absolute()
-    .inset_0()
 }
 
 impl RenderOnce for QuestionField {
@@ -406,8 +367,25 @@ impl RenderOnce for QuestionField {
         let accent = gpui::rgb(appearance::accent_roles().focus);
         let mut field = amplefile_desktop::ui::WorkQuestion::field(appearance::ui())
             .id(self.id.clone())
+            // The multi-line input normally uses Tab to indent code. In
+            // an answer form it traverses the choices and Send Answer.
+            .capture_action(|_: &gpui_component::input::IndentInline, w, cx| {
+                w.focus_next();
+                cx.stop_propagation();
+            })
+            .capture_action(|_: &gpui_component::input::OutdentInline, w, cx| {
+                w.focus_prev();
+                cx.stop_propagation();
+            })
             .child(self.input);
         let focused = self.focus.is_focused(window);
+        if !self.disabled {
+            field = field
+                .cursor_text()
+                .on_mouse_down(gpui::MouseButton::Left, move |_, w, _| {
+                    self.focus.focus(w);
+                });
+        }
         if focused {
             field = field.border_color(accent);
         }

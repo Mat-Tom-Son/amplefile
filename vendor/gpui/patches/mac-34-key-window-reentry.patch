@@ -1,0 +1,36 @@
+diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
+index a145e2f8..978dfef3 100644
+--- a/src/platform/mac/window.rs
++++ b/src/platform/mac/window.rs
+@@ -1977,8 +1977,13 @@ extern "C" fn window_did_change_screen(this: &Object, _: Sel, _: id) {
+ 
+ extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id) {
+     let window_state = unsafe { get_window_state(this) };
+-    let mut lock = window_state.lock();
+-    let is_active = unsafe { lock.native_window.isKeyWindow() == YES };
++    // AppKit can synchronously send windowDidResignKey: back through this
++    // delegate during resignKeyWindow. Never hold the state lock across it.
++    let (native_window, executor) = {
++        let state = window_state.lock();
++        (state.native_window, state.executor.clone())
++    };
++    let is_active = unsafe { native_window.isKeyWindow() == YES };
+ 
+     // When opening a pop-up while the application isn't active, Cocoa sends a spurious
+     // `windowDidBecomeKey` message to the previous key window even though that window
+@@ -1991,14 +1996,11 @@ extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id)
+     // the spurious `becomeKeyWindow` event and helps us work around that bug.
+     if selector == sel!(windowDidBecomeKey:) && !is_active {
+         unsafe {
+-            let _: () = msg_send![lock.native_window, resignKeyWindow];
++            let _: () = msg_send![native_window, resignKeyWindow];
+             return;
+         }
+     }
+ 
+-    let executor = lock.executor.clone();
+-    drop(lock);
+-
+     // When a window becomes active, trigger an immediate synchronous frame request to prevent
+     // tab flicker when switching between windows in native tabs mode.
+     //

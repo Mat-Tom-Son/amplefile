@@ -159,8 +159,8 @@ fn channels(command: &mut Command, pty: bool) -> crate::EngineResult<(File, Opti
                 &mut master,
                 &mut slave,
                 std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
             )
         } != 0
         {
@@ -262,6 +262,14 @@ pub(super) fn run(e: &Engine, r: &JobRecord) -> crate::EngineResult<(ExitStatus,
         reaped: false,
     };
     drop(cmd);
+    // An interactive job owns a separate terminal session. Closing its PTY
+    // master on Engine exit already delivers a hangup to that session.
+    #[cfg(target_os = "macos")]
+    let _owner_pipe = if input.is_none() {
+        Some(crate::mac_owner::OwnerPipe::attach(&proc.child)?)
+    } else {
+        None
+    };
     let pid = proc.child.id() as i32;
     let child_pid =
         Pid::from_raw(pid).ok_or_else(|| crate::invalid("Missing child process id."))?;

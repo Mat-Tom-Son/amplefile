@@ -183,6 +183,14 @@
   ],
   "automations": [
     {
+      "reason": "The native handoff captions describe created and changed files, include the filter in both the step and the recurring copy notice, and distinguish one file from multiple files. The Automation inspector tests check both forms.",
+      "strings": [
+        "Files created by {}{} · up to {} files / {}",
+        "matching {}",
+        "Standing channel: whatever step {}'s turn writes is copied into {} on every run."
+      ]
+    },
+    {
       "reason": "Open Automation copy and detail parity. Native run facts or schedule text do not yet include this exact string.",
       "strings": [
         "{} day{}",
@@ -203,7 +211,6 @@
         "No automations yet. To set one up, ask the AmpleFile Agent in the menu bar. Say what should happen, when, and in which Connected Folders.",
         "Open Settings → Automations in the AmpleFile desktop app to manage runs. To create an Automation, ask the AmpleFile Agent.",
         "Open the AmpleFile Agent to continue.",
-        "Standing channel: whatever step {}'s turn writes is copied into {} on every run.",
         "Starting",
         "Starts a new chat",
         "true",

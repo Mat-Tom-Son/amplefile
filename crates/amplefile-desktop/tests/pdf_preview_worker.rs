@@ -1,8 +1,9 @@
-#![cfg(target_os = "linux")]
-
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, Resource, Rlimit, prlimit};
+#[cfg(target_os = "linux")]
+use std::fs;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::{Child, Command, Stdio},
@@ -122,6 +123,7 @@ impl Renderer {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn decoder_budget_ends_only_the_render_and_the_next_page_can_open() -> io::Result<()> {
     let file = pdf(0, true)?;
@@ -169,6 +171,7 @@ fn decoder_budget_ends_only_the_render_and_the_next_page_can_open() -> io::Resul
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn memory_kib(pid: Pid, field: &str) -> io::Result<u64> {
     let status = fs::read_to_string(format!("/proc/{}/status", pid.as_raw_nonzero()))?;
     Ok(status
@@ -211,6 +214,7 @@ fn a_thumbnail_does_not_copy_the_document_or_return_other_page_sizes() -> io::Re
     worker.socket.read_exact(&mut header)?;
     assert_eq!(header[..4], 1_u32.to_le_bytes());
     assert_eq!(header[4..], 2_f32.to_le_bytes());
+    #[cfg(target_os = "linux")]
     assert!(memory_kib(Pid::from_child(&worker.child), "RssAnon:")? < 64 * 1024);
     assert_eq!(worker.page(0, 96)?, (48, 96, [255, 0, 0, 255]));
     assert!(worker.child.wait()?.success());

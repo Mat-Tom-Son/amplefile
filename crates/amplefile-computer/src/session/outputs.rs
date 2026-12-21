@@ -30,7 +30,11 @@ impl Pages {
         }
         self.counter += 1;
         let key = format!("@o{}", self.counter);
-        let retained = end(&text, FIELD_MAX);
+        let retained = if cfg!(target_os = "macos") {
+            text.len()
+        } else {
+            end(&text, FIELD_MAX)
+        };
         let prefix = &text[..end(&text, PAGE)];
         let preview = prefix.split('\n').take(1996).collect::<Vec<_>>().join("\n");
         let mut availability = continue_line(&key, preview.len());
@@ -43,10 +47,16 @@ impl Pages {
             "{preview}\n\noutput truncated: returned {} of {} utf-8 bytes\nrefine: {}\n{availability}",
             preview.len(), text.len(), refinement(tool),
         );
-        self.entries
-            .push_back((key, text[..retained].to_string(), retained == text.len()));
+        let complete = retained == text.len();
+        let stored = if complete {
+            text
+        } else {
+            text[..retained].to_owned()
+        };
+        self.entries.push_back((key, stored, complete));
         self.bytes += retained;
-        while self.bytes > TOTAL_MAX {
+        // Evict old results under pressure, never the continuation we just promised.
+        while self.entries.len() > 1 && self.bytes > TOTAL_MAX {
             let Some((_, oldest, _)) = self.entries.pop_front() else {
                 break;
             };
@@ -202,8 +212,21 @@ fn root_text(result: &Value, args: &Value) -> String {
             .map(|(label, score)| format!(", pairing {label}/{}", (score + 0.5).floor()))
             .unwrap_or_default();
         let z = root["zOrder"].as_u64().unwrap_or(0);
-        let _ = write!(text, "\n- {id} {kind} {app}{pid} — {title} (z {z}, {identity}, frame {},{} {}x{height}{pairing}{flags})",
-            axis("x"), axis("y"), axis("width"), height = axis("height"));
+        let frame = if bounds.is_object() {
+            format!(
+                ", frame {},{} {}x{}",
+                axis("x"),
+                axis("y"),
+                axis("width"),
+                axis("height")
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            text,
+            "\n- {id} {kind} {app}{pid} — {title} (z {z}, {identity}{frame}{pairing}{flags})"
+        );
     }
     if let Some(detail) = result["detail"].as_str() {
         let _ = write!(text, "\n{detail}");
@@ -251,6 +274,19 @@ mod tests {
             .next()
             .is_some_and(|line| line.starts_with("- @r5 window Files")));
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_continuation_reaches_the_end_of_large_results() {
+        let mut result = json!({"content":[{"type":"text","text":"a".repeat(FIELD_MAX) + "末尾"}]});
+        let mut pages = Pages::default();
+        pages.bound("search_ui", &mut result);
+        let page = pages
+            .read(&json!({"ref":"@o1","offset":FIELD_MAX}))
+            .unwrap();
+        assert_eq!(page["content"][0]["text"], "末尾");
+        assert_eq!(page["structuredContent"]["hasMore"], false);
     }
 
     #[test]

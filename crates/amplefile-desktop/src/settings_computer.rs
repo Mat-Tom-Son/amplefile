@@ -75,11 +75,19 @@ impl Settings {
         }
     }
     pub(super) fn computer_actions(&self) -> Vec<(String, ComputerControlAction)> {
-        let mut actions = vec![("Check Accessibility".into(), ComputerControlAction::Check)];
+        let label = if cfg!(target_os = "macos") {
+            "Check Permissions"
+        } else {
+            "Check Accessibility"
+        };
+        let mut actions = vec![(label.into(), ComputerControlAction::Check)];
         #[cfg(target_os = "macos")]
-        if self.data["state"] == "setup_required" && self.data["facts"]["accessibility"] != true {
+        if matches!(
+            self.data["state"].as_str(),
+            Some("setup_required" | "unknown")
+        ) {
             actions.push((
-                "Allow Accessibility…".into(),
+                "Allow Computer Control…".into(),
                 ComputerControlAction::RequestPermissions,
             ));
         }
@@ -133,6 +141,21 @@ impl Settings {
         #[cfg(target_os = "linux")]
         if self.wayland_sharing() {
             return sharing_lines(&self.data["computerSession"], self.sharing_state(), niri());
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(ax) = self.data["facts"]["accessibility"].as_bool() {
+            return vec![
+                if ax {
+                    "Accessibility granted"
+                } else {
+                    "Accessibility needed for input and controls"
+                },
+                if self.data["facts"]["screenRecording"] == true {
+                    "Screen Recording granted"
+                } else {
+                    "Screen Recording needed for screenshots"
+                },
+            ];
         }
         Vec::new()
     }

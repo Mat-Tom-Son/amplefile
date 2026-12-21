@@ -170,7 +170,7 @@ impl Settings {
         }
         self.appearance_result(result, "Preset removed", cx)
     }
-    pub(super) fn appearance(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn appearance(&self, content_width: gpui::Pixels, cx: &Context<Self>) -> Div {
         let p = app::settings();
         let ui = app::ui();
 
@@ -223,7 +223,7 @@ impl Settings {
                 .pt(SPACE_12)
                 .pb(SPACE_14)
                 .child(preview_heading.mb(SPACE_10))
-                .child(preview())
+                .child(preview(content_width))
                 .child(settings_heading("Presets").mt(SPACE_16).mb(SPACE_8))
                 .child(presets),
         );
@@ -460,8 +460,16 @@ fn choice_text(key: &str, value: &str, label: &str) -> String {
     }
     label.to_owned()
 }
-fn preview() -> Div {
+fn preview(content_width: gpui::Pixels) -> Div {
     let ui = app::ui();
+    let modified = AppearancePreview::shows_modified(content_width);
+    let caption = |text: &'static str| div().text_color(ui.palette.muted).child(text);
+    let date_cell = |text: &'static str| {
+        div()
+            .w(AppearancePreview::DATE_COLUMN)
+            .flex_shrink_0()
+            .child(text)
+    };
     let file_line = |name: &'static str, date: &'static str, icon: &'static str, selected: bool| {
         row()
             .gap(SPACE_4)
@@ -476,19 +484,18 @@ fn preview() -> Div {
                 gpui::svg()
                     .path(icon)
                     .size(AppearancePreview::file_glyph(ui))
-                    .text_color(rgb(if icon == "folder" {
-                        Color::AccentText
+                    .text_color(if selected {
+                        gpui::rgb(app::selection_text())
                     } else {
-                        Color::Text
-                    })),
+                        rgb(if icon == "folder" {
+                            Color::AccentText
+                        } else {
+                            Color::Text
+                        })
+                    }),
             )
             .child(div().min_w_0().flex_1().truncate().child(name))
-            .child(
-                div()
-                    .w(AppearancePreview::DATE_COLUMN)
-                    .truncate()
-                    .child(date),
-            )
+            .when(modified, |line| line.child(date_cell(date)))
     };
     let sidebar = col()
         .gap(SPACE_4)
@@ -497,7 +504,7 @@ fn preview() -> Div {
         .flex_shrink_0()
         .rounded_md()
         .bg(crate::appearance::rgb(Color::Sidebar))
-        .child(note("Connected Folders"))
+        .child(caption("Connected Folders"))
         .child(
             row()
                 .gap(SPACE_4)
@@ -526,11 +533,13 @@ fn preview() -> Div {
         .gap(SPACE_4)
         .p(SPACE_4)
         .child(
-            row().child(div().flex_1().child(note("Name"))).child(
-                div()
-                    .w(AppearancePreview::DATE_COLUMN)
-                    .child(note("Date Modified")),
-            ),
+            row()
+                .gap(SPACE_4)
+                .px(SPACE_4)
+                .child(caption("Name").flex_1())
+                .when(modified, |line| {
+                    line.child(date_cell("Date Modified").text_color(ui.palette.muted))
+                }),
         )
         .child(file_line(
             "Notes.md",
@@ -559,7 +568,7 @@ fn preview() -> Div {
                     .child("Plan a workshop for 12 people."),
             )
             .child(
-                div().min_w_0().w_full().flex_1().overflow_hidden().child(
+                div().min_w_0().w_full().flex_grow().child(
                     "Your plan is ready. The workshop starts at 10 AM, with a break at noon.",
                 ),
             )
@@ -569,7 +578,7 @@ fn preview() -> Div {
                     .border(BORDER)
                     .border_color(crate::appearance::rgb(Color::Border))
                     .px(SPACE_8)
-                    .child(note("Reply")),
+                    .child(caption("Reply")),
             );
     AppearancePreview::layout(ui, rgb(Color::Window))
         .font_family(app::interface_family())

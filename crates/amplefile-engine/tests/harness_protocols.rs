@@ -327,6 +327,11 @@ fn suite() {
         .find(|p| p.status.harness == Harness::Pi)
         .unwrap();
     let reasoning = pi.models[0].reasoning.as_ref().unwrap();
+    assert!(
+        pi.models
+            .iter()
+            .any(|m| m.id == "default" && m.name == "Pi default")
+    );
     assert_eq!(reasoning.levels, ["off", "low", "medium", "high", "xhigh"]);
     assert_eq!(reasoning.initial.as_deref(), Some("medium"));
     let choice = make(Harness::Codex, "deep");
@@ -444,10 +449,19 @@ fn work_activity_suite() {
         assert!(trail[0]["durationMs"].is_u64(), "{trail:?}");
         for (step, path) in trail[1..].iter().zip(["notes.md", "report.md"]) {
             assert_eq!(step["phase"], "complete");
+            assert!(step["durationMs"].is_u64());
             assert_eq!(step["detail"], path);
             assert_eq!(step["paths"], json!([path]));
         }
-        assert_eq!(saved.content, "Hello");
+        assert_eq!(saved.content, "Checking 📚\n\nHello");
+        assert_eq!(
+            saved.details["assistantPresentation"]["segments"],
+            json!([
+                {"kind":"progress","start":0,"end":11,"order":1},
+                {"kind":"final","start":13,"end":18,"order":4}
+            ])
+        );
+        assert_eq!(trail[1]["order"], 2);
     }
     engine.shutdown();
 }
@@ -471,8 +485,9 @@ fn automatic_title_suite() {
         assert_eq!(result.status, TurnStatus::Succeeded);
         assert_eq!(result.reply, "Hello");
     };
-    let titles = |chat: &str, source: &str| {
-        amplefile_core::read_chat(&folder, chat)
+    let management = state.join("management");
+    let titles = |root: &Path, chat: &str, source: &str| {
+        amplefile_core::read_chat(root, chat)
             .unwrap()
             .into_iter()
             .filter(|message| {
@@ -480,9 +495,9 @@ fn automatic_title_suite() {
             })
             .count()
     };
-    let await_title = |chat: &str, source: &str| {
+    let await_title = |root: &Path, chat: &str, source: &str| {
         let deadline = Instant::now() + fixture_timeout();
-        while titles(chat, source) == 0 {
+        while titles(root, chat, source) == 0 {
             assert!(
                 Instant::now() < deadline,
                 "Missing {source} record for {chat}"
@@ -492,19 +507,33 @@ fn automatic_title_suite() {
     };
 
     send("chat-invalid", "invalid auxiliary title");
-    await_title("chat-invalid", "attempted");
+    await_title(&folder, "chat-invalid", "attempted");
     send("chat-invalid", "second");
     send("chat-generated", "hello");
-    await_title("chat-generated", "generated");
+    await_title(&folder, "chat-generated", "generated");
     assert_eq!(
         amplefile_core::chat_summary(&folder, "chat-generated")
             .unwrap()
             .title,
         "Cedar Delivery Timing"
     );
+    for prompt in ["hello", "second"] {
+        let mut agent = request(&folder, Harness::Codex, prompt);
+        agent.chat_id = "chat-agent".into();
+        let id = agent.id;
+        engine.start_agent(agent, "popover", None).unwrap();
+        assert_eq!(
+            wait(&engine, id, |r| r.status.is_terminal()).status,
+            TurnStatus::Succeeded
+        );
+        await_title(&management, "chat-agent", "generated");
+    }
     engine.shutdown();
-    assert_eq!(titles("chat-invalid", "attempted"), 1);
-    assert_eq!(titles("chat-invalid", "generated"), 0);
+    assert_eq!(titles(&management, "chat-agent", "attempted"), 1);
+    assert_eq!(titles(&management, "chat-agent", "generated"), 1);
+    assert!(amplefile_core::read_chat(&folder, "chat-agent").is_err());
+    assert_eq!(titles(&folder, "chat-invalid", "attempted"), 1);
+    assert_eq!(titles(&folder, "chat-invalid", "generated"), 0);
     println!(
         "PASS Worker replies survive invalid generated titles and naming is attempted once per Chat."
     );
@@ -998,7 +1027,55 @@ fn collaboration_suite() {
                 .iter()
                 .any(|v| v.id == "action" && v.status == "succeeded")
         );
+        if h == Harness::Codex {
+            let messages = amplefile_core::read_chat(&docs, &finish.request.chat_id).unwrap();
+            let saved = messages
+                .iter()
+                .find(|m| m.id == finish.assistant_message_id())
+                .unwrap();
+            assert_eq!(saved.content, "📚\n\nHello");
+            let displayed = finish.presented_reply().unwrap();
+            assert_eq!(displayed.content, saved.content);
+            for key in ["assistantPresentation", "workTrail"] {
+                assert_eq!(displayed.details[key], saved.details[key]);
+            }
+            assert_eq!(
+                saved.details["assistantPresentation"],
+                json!({
+                    "version": 1, "truncated": false, "segments": [
+                        {"start":0,"end":2,"kind":"progress","order":0},
+                        {"start":4,"end":9,"kind":"final","order":3}
+                    ]
+                })
+            );
+            assert_eq!(saved.details["workTrail"][0]["order"], 1);
+            assert_eq!(saved.details["workTrail"][1]["order"], 2);
+            assert!(
+                finish
+                    .tools
+                    .iter()
+                    .any(|v| v.id == "action" && v.duration_ms == Some(47))
+            );
+            assert!(
+                finish
+                    .tools
+                    .iter()
+                    .any(|v| v.id == "nonzero" && v.status == "failed" && v.duration_ms == Some(9))
+            );
+        }
         if matches!(h, Harness::Copilot | Harness::Antigravity) {
+            let read = finish.tools.iter().find(|t| t.id == "action").unwrap();
+            assert_eq!(read.name, "read");
+            assert_eq!(read.paths, ["stock.csv"]);
+            assert!(read.duration_ms.is_some());
+            let shown = finish.presented_reply().unwrap();
+            assert_eq!(shown.content, "Checking 📚\n\nHello");
+            let segments = &shown.details["assistantPresentation"]["segments"];
+            assert_eq!(segments[0]["kind"], "progress");
+            assert_eq!(segments[0]["end"], 11);
+            assert_eq!(segments[1]["kind"], "final");
+            assert_eq!(segments[1]["start"], 13);
+            assert_eq!(segments[1]["end"], 18);
             let mut continued = request(&docs, h, "interactive");
             continued.chat_id = finish.request.chat_id.clone();
             let resumed = engine.start_worker(continued, &a.id).unwrap();
@@ -1127,6 +1204,23 @@ fn collaboration_suite() {
             .is_err()
     );
     assert_eq!(finished.request_id, child.request_id);
+    assert_eq!(
+        engine
+            .answer_or_queue(receipt, Some(&a.id), qid, "Text")
+            .unwrap()
+            .unwrap()
+            .request
+            .id,
+        receipt
+    );
+    let duplicate = engine
+        .answer_or_queue(Uuid::new_v4(), Some(&a.id), qid, "Text")
+        .unwrap_err();
+    assert_eq!(duplicate.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        duplicate.to_string(),
+        "This question already has an answer."
+    );
     wait(&engine, finished.request.id, |r| r.status.is_terminal());
     assert_eq!(
         engine
@@ -1208,6 +1302,7 @@ fn collaboration_suite() {
         .request(child.request_id.as_deref().unwrap())
         .unwrap();
     assert_eq!(recovered["record"]["state"], "done");
+    assert_eq!(recovered["record"]["owner"]["connectedFolderName"], b.name);
     assert_eq!(recovered["results"], result["results"]);
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
     println!(
@@ -2000,9 +2095,19 @@ printf done > made-by-job.txt"#
         .as_str()
         .unwrap()
         .to_owned();
+    let in_overview = || {
+        let digest = e.overview(None).unwrap();
+        let running = digest["running"].as_array().unwrap();
+        running
+            .iter()
+            .filter(|row| row["ref"]["conversationId"] == turn.request.chat_id)
+            .count()
+    };
+    assert_eq!(in_overview(), 1);
     fs::write(cwd.join("finish-turn"), "").unwrap();
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
+    assert_eq!(in_overview(), 1, "a job still holds the request open");
     fs::write(cwd.join("finish-job"), "").unwrap();
     let deadline = Instant::now() + fixture_timeout();
     let wake_id = loop {
@@ -2033,6 +2138,7 @@ printf done > made-by-job.txt"#
         e.has_unsettled_work(&folder.id),
         "the live service must block folder removal"
     );
+    assert_eq!(in_overview(), 0, "a service does not keep the request open");
     fs::write(cwd.join("finish-service"), []).unwrap();
     let until = Instant::now() + fixture_timeout();
     loop {
@@ -2257,8 +2363,23 @@ fn attachments_suite() {
         )
         .is_err()
     );
-    fs::write(cwd.join("note.txt"), "an explicit note about saffron").unwrap();
-    fs::write(cwd.join("private.txt"), "a private unselected note").unwrap();
+    fs::write(cwd.join(" note.txt"), "an explicit note about saffron").unwrap();
+    fs::write(cwd.join("note.txt "), "second selected note").unwrap();
+    fs::write(cwd.join("note.txt"), "a private unselected note").unwrap();
+    let selected = cwd.join("note.txt ").to_string_lossy().into_owned();
+    let refs = amplefile_engine::agent_references(&st, std::slice::from_ref(&selected)).unwrap();
+    assert_eq!(refs[0].target, selected);
+    let reserved = amplefile_engine::worker_file_references(
+        &st,
+        &cwd,
+        &f.id,
+        &[".AmpleFile/connected-folder.json".into()],
+    )
+    .unwrap_err();
+    assert_eq!(
+        reserved.to_string(),
+        "Reserved metadata cannot be attached."
+    );
     for h in Harness::ALL {
         let req = request(&cwd, h, "verify attachment");
         let t = e
@@ -2267,7 +2388,7 @@ fn attachments_suite() {
                 &f.id,
                 "cli",
                 None,
-                &[name.into(), "note.txt".into()],
+                &[name.into(), " note.txt".into(), "note.txt ".into()],
                 &[],
             )
             .unwrap();
@@ -2276,6 +2397,8 @@ fn attachments_suite() {
         assert_eq!(r.attachments[0].target, name);
         let chat = amplefile_core::read_chat(&cwd, &t.request.chat_id).unwrap();
         assert_eq!(chat[0].details["attachments"][0]["sourcePath"], name);
+        assert_eq!(chat[0].details["attachments"][1]["sourcePath"], " note.txt");
+        assert_eq!(chat[0].details["attachments"][2]["sourcePath"], "note.txt ");
         assert!(
             !serde_json::to_string(&chat)
                 .unwrap()

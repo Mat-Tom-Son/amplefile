@@ -51,6 +51,9 @@ PATCHES = (
     "patches/chat-31-x11-popover-placement.patch",
     "patches/chat-32-trailing-space-wrap.patch",
     "patches/chat-33-typographic-word-wrap.patch",
+    "patches/mac-34-key-window-reentry.patch",
+    "patches/mac-35-file-drag.patch",
+    "patches/36-tooltip-scroll.patch",
 )
 
 

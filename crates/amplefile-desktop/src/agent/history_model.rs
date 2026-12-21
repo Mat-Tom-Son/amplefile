@@ -6,6 +6,7 @@ pub(crate) struct HistoryRow {
     pub(crate) chat: ChatSummary,
     pub(crate) status: Option<&'static str>,
     pub(super) detail: String,
+    pub(super) focus: gpui::FocusHandle,
 }
 
 pub(super) struct DayGroup {
@@ -17,11 +18,13 @@ pub(super) struct Background {
     pub(super) id: String,
     pub(super) label: String,
     pub(super) count: usize,
+    pub(super) status: &'static str,
 }
 
 #[derive(Default)]
 pub(super) struct Projection {
     pub(super) groups: Vec<DayGroup>,
+    pub(super) child_focus: HashMap<String, gpui::FocusHandle>,
     pub(super) background: Option<Background>,
     pub(super) show_draft: bool,
     pub(super) statuses: HashMap<String, &'static str>,
@@ -39,7 +42,7 @@ impl FileManager {
         let view = cx.weak_entity();
         cx.defer(move |cx| {
             let _ = view.update(cx, |view, cx| {
-                view.refresh_agent_history();
+                view.refresh_agent_history(cx);
                 cx.notify();
             });
         });
@@ -82,21 +85,54 @@ impl FileManager {
         }
     }
 
-    fn refresh_agent_history(&mut self) {
+    fn refresh_agent_history(&mut self, cx: &mut Context<Self>) {
         let projection = self
             .chat
             .agent_history
             .as_ref()
-            .map(|history| history.project(&self.chat, Local::now().date_naive()));
+            .map(|history| history.project(&self.chat, Local::now().date_naive(), cx));
         if let (Some(history), Some(projection)) = (&mut self.chat.agent_history, projection) {
+            let before = history.edit_index();
             history.projection = projection;
+            // Restored editing state can arrive before the asynchronous list.
+            // Follow a relocated row, without snapping back on every refresh.
+            if before != history.edit_index() {
+                history.reveal_edit();
+            }
             history.dirty = false;
         }
     }
 }
 
 impl History {
-    fn project(&self, conversation: &ChatPanel, today: NaiveDate) -> Projection {
+    fn project(
+        &self,
+        conversation: &ChatPanel,
+        today: NaiveDate,
+        cx: &mut Context<FileManager>,
+    ) -> Projection {
+        let previous: HashMap<_, _> = self
+            .projection
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .map(|r| (r.chat.id.as_str(), &r.focus))
+            .collect();
+        let child_focus = conversation
+            .branches
+            .rows
+            .iter()
+            .filter(|child| child.folder == SCOPE)
+            .map(|child| {
+                let focus = self
+                    .projection
+                    .child_focus
+                    .get(&child.chat)
+                    .cloned()
+                    .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                (child.chat.clone(), focus)
+            })
+            .collect();
         let query = self.last_query.trim().to_lowercase();
         let mut groups: Vec<DayGroup> = Vec::new();
         let mut statuses = HashMap::new();
@@ -113,24 +149,27 @@ impl History {
             let activity = self.activity.get(&chat.id);
             let branch = conversation.branches.attention(SCOPE, &chat.id);
             let running = activity.is_some_and(|row| row.running) || branch.is_some();
-            let status =
-                if activity.is_some_and(|row| row.live_question) || branch == Some("Question · ") {
-                    Some("Question")
-                } else if activity.is_some_and(|row| row.question) {
-                    Some("Needs Your Answer")
-                } else if running {
-                    Some("Working")
-                } else if chat.archived_at.is_some() {
-                    Some("Archived")
-                } else if conversation.agent_state.drafts_present.contains(&chat.id) {
-                    Some("Draft")
-                } else {
-                    None
-                };
+            let status = if activity.is_some_and(|row| row.live_question)
+                || branch == Some(crate::child_chats::Attention::Question)
+            {
+                Some("Question")
+            } else if activity.is_some_and(|row| row.question) {
+                Some("Needs Your Answer")
+            } else if running {
+                Some("Working")
+            } else if chat.archived_at.is_some() {
+                Some("Archived")
+            } else if conversation.agent_state.drafts_present.contains(&chat.id) {
+                Some("Draft")
+            } else {
+                None
+            };
             if let Some(status) = status {
                 statuses.insert(chat.id.clone(), status);
             }
-            if chat.id != conversation.id && activity.is_some_and(|row| row.running) {
+            if chat.id != conversation.id
+                && (running || matches!(status, Some("Question" | "Needs Your Answer")))
+            {
                 active += 1;
                 newest.get_or_insert(chat);
                 question |= matches!(status, Some("Question" | "Needs Your Answer"));
@@ -149,6 +188,10 @@ impl History {
                 None => date,
             };
             let row = HistoryRow {
+                focus: previous
+                    .get(chat.id.as_str())
+                    .map(|focus| (*focus).clone())
+                    .unwrap_or_else(|| cx.focus_handle().tab_stop(true)),
                 chat: chat.clone(),
                 status,
                 detail,
@@ -174,14 +217,16 @@ impl History {
                 id: chat.id.clone(),
                 label: format!("{name} · {status}"),
                 count: active,
+                status,
             }
         });
-        let show_draft = "new chat".contains(&query)
+        let show_draft = ("new chat".contains(&query) || "draft".contains(&query))
             && conversation
                 .agent_state
                 .has_unsaved_draft(&conversation.chats);
         Projection {
             groups,
+            child_focus,
             background,
             show_draft,
             statuses,

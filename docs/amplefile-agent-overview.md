@@ -56,7 +56,9 @@ not curation.
 compactions, and Automation runs. Running work above a single turn is
 request-derived: a request in `working` or `handed_off` is one item that
 carries the turns it started, wherever those turns run, so a delegated request
-and its Connected Folder turns are never double-counted. A request in
+and its Connected Folder turns are never double-counted. In the Rust preview,
+a Worker's background job keeps its request visible after the initiating
+turn ends. A service does not keep its request open. A request in
 `waiting` is not running: what it is waiting on appears in **Needs you**
 instead. Ordered by `startedAt` ascending (longest-running first), tie-broken
 by id. Cap 256; overflow drops the newest, never the oldest — a long-running

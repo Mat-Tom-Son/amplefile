@@ -369,6 +369,7 @@ impl FileManager {
                         None::<Div>,
                     )
                     .id(fold_id)
+                    .tooltip(move |_, cx| crate::controls::tooltip(title, cx))
                     .file_manager_feedback(None),
                     cx.listener(move |this, _, _, cx| this.toggle_sidebar_section(section, cx)),
                 )
@@ -683,7 +684,7 @@ impl FileManager {
             NavRowKind::Place { depth },
             active,
             glyph,
-            ui.ellipsis(label.clone(), tokens::Text::Body),
+            ui.folder_label("place-name", label.clone(), tokens::Text::Body),
         )
         .relative()
         .when(
@@ -1144,12 +1145,23 @@ impl FileManager {
                     .px(tokens::SIDEBAR_INSET)
                     .pt(tokens::SPACE_6)
                     .pb(tokens::SPACE_12)
-                    .child(updates::footer(
-                        f32::from(sidebar_width),
-                        &mut self.sidebar.updates,
-                        window,
-                        cx,
-                    ))
+                    .child(
+                        column()
+                            .id("sidebar-updates")
+                            // Show the disclosure and three complete rows even
+                            // with large text in the shortest supported window.
+                            .max_h(
+                                (window.viewport_size().height * 0.36)
+                                    .max(ui.metrics.nav_row() * 4.),
+                            )
+                            .overflow_y_scroll()
+                            .child(updates::footer(
+                                f32::from(sidebar_width),
+                                &mut self.sidebar.updates,
+                                window,
+                                cx,
+                            )),
+                    )
                     .child(
                         Description::new("sidebar-settings", Role::Button, "Settings")
                             .press(
@@ -1320,10 +1332,12 @@ impl FileManager {
         &mut self,
         folders: Vec<ConnectedFolder>,
         cx: &mut Context<Self>,
-    ) {
-        if self.sidebar.replace_folders(folders, cx) {
+    ) -> bool {
+        let changed = self.sidebar.replace_folders(folders, cx);
+        if changed {
             self.browser.icons.set_membership(&self.sidebar.folders);
         }
+        changed
     }
 }
 

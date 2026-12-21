@@ -5,9 +5,13 @@ impl Automations {
     pub(super) fn observe_resume(&self, offset: Option<u64>) {
         let Some(offset) = offset else { return };
         let mut st = lock(&self.inner.state);
-        let old = st.suspended_ms.replace(offset);
-        // Suspend-inclusive time advances during sleep. Monotonic time and a
-        // wall-clock adjustment do not make an observer miss its baseline.
+        // A tick and a folder scan can sample before taking the lock in
+        // opposite orders. A stale sample must not trigger a second wake.
+        let old = st.suspended_ms;
+        if old.is_some_and(|old| offset <= old) {
+            return;
+        }
+        st.suspended_ms = Some(offset);
         if old.is_none_or(|old| offset.saturating_sub(old) < 20) {
             return;
         }
@@ -274,8 +278,15 @@ impl Automations {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn suspend_offset() -> Option<u64> {
+    // Darwin's two raw clocks use the same timebase, but only MONOTONIC_RAW
+    // advances while asleep. Neither clock tracks wall-time adjustments.
+    #[cfg(target_os = "macos")]
+    let (awake, continuous) = (libc::CLOCK_UPTIME_RAW, libc::CLOCK_MONOTONIC_RAW);
+    #[cfg(target_os = "linux")]
+    let (awake, continuous) = (libc::CLOCK_MONOTONIC, libc::CLOCK_BOOTTIME);
+
     fn milliseconds(clock: libc::clockid_t) -> Option<u64> {
         let mut time = libc::timespec {
             tv_sec: 0,
@@ -287,14 +298,14 @@ pub(super) fn suspend_offset() -> Option<u64> {
         }
         Some((time.tv_sec as u64) * 1_000 + (time.tv_nsec as u64) / 1_000_000)
     }
-    let before = milliseconds(libc::CLOCK_MONOTONIC)?;
-    let uptime = milliseconds(libc::CLOCK_BOOTTIME)?;
-    let after = milliseconds(libc::CLOCK_MONOTONIC)?;
+    let before = milliseconds(awake)?;
+    let uptime = milliseconds(continuous)?;
+    let after = milliseconds(awake)?;
     // Ignore a sample taken across scheduling delay or suspension.
     (after.saturating_sub(before) <= 2).then(|| uptime.saturating_sub(before))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn suspend_offset() -> Option<u64> {
     None
 }

@@ -314,7 +314,9 @@ impl MenuRow {
         enabled: bool,
     ) -> Stateful<Div> {
         Self::layout(ui, id, enabled)
-            .when(enabled, |row| Self::keyboard_focus(ui, row))
+            .when(enabled, |row| {
+                Self::keyboard_focus(ui, Self::pointer_focus(ui, row))
+            })
             .child(label.into())
     }
 
@@ -332,9 +334,10 @@ impl MenuRow {
             } else {
                 palette.subtle
             })
-            .when(enabled, |row| {
-                row.hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
-            })
+    }
+
+    pub fn pointer_focus(ui: Ui, row: Stateful<Div>) -> Stateful<Div> {
+        row.hover(move |style| style.bg(ui.palette.accent).text_color(ui.palette.on_accent))
     }
 
     pub fn keyboard_focus(ui: Ui, row: Stateful<Div>) -> Stateful<Div> {
@@ -478,7 +481,7 @@ pub fn section_heading_label(
         .gap(SPACE_4)
         .rounded(RADIUS_CONTROL)
         .text_color(ui.palette.subtle)
-        .child(title)
+        .child(ui.ellipsis(title, Text::Caption))
         .child(caret)
         .children(count.map(|count| row().ml_auto().child(count)))
 }

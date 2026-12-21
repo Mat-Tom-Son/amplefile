@@ -140,6 +140,10 @@ owned by the packaged app to that app.
 
 The installed outside-agent Skill lives in `skills/amplefile/SKILL.md` under the selected agent’s configuration directory. It gives the absolute path to this copy’s command. Local development uses `skills/amplefile-native/SKILL.md`. **Show Skill**, **Copy Skill**, and the CLI's `skill` command render the same instructions.
 
+### Pi Skills and Extensions
+
+Pi Chats load the user’s Pi Skills and Extensions alongside AmpleFile’s tools. Connecting a folder authorizes its Pi project resources for that Worker. Extensions can run code with the user’s permissions. Only connect folders you trust. Pi handles discovery from its normal profile and the Connected Folder’s `.pi/skills/` and `.pi/extensions/` directories. The Engine supplies the folder decision only for the validated Worker launch. It leaves Pi’s saved trust settings alone. Probes, model listings, title generation and compaction skip Skills and Extensions.
+
 ### AI Providers and AI Models
 
 The sidebar offers updates for supported AI agent apps. **Hide** dismisses that
@@ -229,7 +233,7 @@ Info measures a selected folder automatically. **Calculate Size** starts measure
 
 In **List** and **Icons**, drag from empty space to select the items the rectangle touches. In **List**, a drag outside a row’s icon and name also starts a rectangle. Hold Shift or Ctrl to add to the selection. Holding the pointer near a vertical edge scrolls while keeping the rectangle anchored in the folder. The selection and Info update during the drag. Icon names end with an ellipsis when they exceed two lines. Selected names expand within the scrolling area with a fitted background. Links have a corner arrow, and the Kind column describes their destination. Broken Link icons are dimmed. A measured folder shows its size in the Size column and sorts by that size. Partial measurements use ≥.
 
-The file window displays up to 200,000 items and says when it omits the rest. A folder without a saved view inherits the last choice of Icons or List and its sort. The preview profile prunes old folder views in the background and keeps the 400 most recently set views. Icon thumbnails persist across launches. The separate disk cache evicts the least recently used images above 256 MiB and expires images unused for 30 days. Reading an image from disk renews its age. PDF Preview scrolls continuously with the wheel, Space, Page Up, Page Down and the arrow keys. Its Hayro helper renders visible pages at display resolution, prepares adjacent pages and refines visible details. The helper memory-maps the opened file and has a 512 MiB address-space cap and an eight-second deadline for metadata and each page. Closing Preview cancels active work. When a page scrolls out of view, the viewer cancels its pending render and starts a fresh helper when needed. The display cache retains 12 pages. Info and icon thumbnails use the same Rust renderer and request only the first page.
+The file window displays up to 200,000 items and says when it omits the rest. A folder without a saved view inherits the last choice of Icons or List and its sort. The preview profile prunes old folder views in the background and keeps the 400 most recently set views. Icon thumbnails persist across launches. The separate disk cache evicts the least recently used images above 256 MiB and expires images unused for 30 days. Reading an image from disk renews its age. PDF Preview scrolls continuously with the wheel, Space, Page Up, Page Down and the arrow keys. Its Hayro helper renders visible pages at display resolution, prepares adjacent pages and refines visible details. The helper memory-maps the opened file and has an eight-second deadline for metadata and each page. Its memory budget is 512 MiB. Linux enforces a hard address-space limit. On macOS the helper checks peak resident memory every 10 ms and exits on excess or measurement failure. This sampled limit allows brief overshoots. The separate document reader uses the same platform policy with a 1 GiB budget. Closing Preview cancels active work. When a page scrolls out of view, the viewer cancels its pending render and starts a fresh helper when needed. The display cache retains 12 pages. Info and icon thumbnails use the same Rust renderer and request only the first page.
 
 The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home, keeps their Back and Forward locations outside the removed place, and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. When the parent row has focus, Left folds an open parent and Right opens a closed parent. The window remembers disclosure across launches and reveals the parents of a nested Connected Folder when you open it. A blue dot pulses while a Worker runs. A green dot marks an unread reply in an active Chat. A collapsed parent shows activity from its nested folders. Mounted drive rows offer **Open in New Tab** and **Open in New Window**.
 
@@ -237,7 +241,7 @@ On Linux, UDisks2 signals, udev device events, and mount events from findmnt ref
 
 Available AI agent app updates appear above **Settings**. The offer is refreshed when an update finishes or is canceled.
 
-Search starts in the folder shown and remembers the scope in each tab. **Clear Search** restores the folder contents and leaves the Search field focused. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** cancels work still in flight and keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name. **Ask the Worker to find** sends a query to a new Chat. In an ordinary folder, **All Connected Folders** offers the Worker from the last Connected Folder shown in the window, or the first Connected Folder if the window has shown none. Return with no result selected runs the same action. Navigating elsewhere or failing to open the destination cancels a pending Ask.
+Search starts in the folder shown and remembers the scope in each tab. **Clear Search** restores the folder contents and leaves the Search field focused. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. The path bar counts all selectable rows, including **Best Matches**. A file can appear in both sections. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** cancels work still in flight and keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name. **Ask the Worker to find** sends a query to a new Chat. In an ordinary folder, **All Connected Folders** offers the Worker from the last Connected Folder shown in the window, or the first Connected Folder if the window has shown none. Return with no result selected runs the same action. Navigating elsewhere or failing to open the destination cancels a pending Ask.
 
 The Standard Folder search reply identifies encountered Connected Folders and leaves their contents to their own search scopes. It visits each folder’s files before its subfolders, returns the first matching line from each eligible file, and counts files skipped for size or a known binary extension. The default page budgets are five seconds, 200,000 entries, 20,000 files, 128 MiB read, and 200 matches. Coverage reports the budget that paused a continued search, including the 512 KiB result limit. A search continuation cursor is valid for the Engine session that issued it.
 
@@ -247,20 +251,34 @@ Rename and New Connected Folder open in the file window with the Name field focu
 
 File-window notices stack in dismissible cards centered over the file list. A green check marks a success. An error gets a red edge and stays visible longer. The timer pauses while the pointer is over a card. A dismissed or expired folder warning stays dismissed until the problem changes or clears. The card's accessible alert announces an error, and the status card announces ordinary notices and successes. The transfer strip above the path bar shows progress and Stop while a copy or move is still running.
 
+On macOS, a file’s **Open With** opens the system app chooser in Applications. AmpleFile rechecks the selected file before opening it with the chosen app. Copy and paste use Finder file URLs. Cut is local to AmpleFile and tied to the current pasteboard selection. Dragging out to another app offers a copy. Switching between Icons and List keeps the selection in view.
+
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
 The Linux **Open Recent** menu lists recently shown Connected Folders from the preview profile. **Show Hidden Files** is shared by the tabs in a window. A new window starts with the last saved choice. A file dropped on another folder tab goes through the same transfer review as a drop in the file list.
 
 Drag a folder tab over either half of another tab to place it before or after that tab. The insertion marker shows the edge. Tabs showing different folders with the same name include enough parent folders to distinguish them. Hover a tab for its path. When the tab strip has focus, Left and Right switch tabs, and Home and End choose the first or last tab. A window can hold 64 tabs. A new file window opens offset from the front one when the display has room. A plain folder, Trash or Recents uses the **AmpleFile** window title. A Connected Folder uses its own name. The window keeps the current title while it resolves a new folder.
 
-An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder. Home, End, Page Up and Page Down move through the focused transcript. **Latest** returns to the newest reply after scrolling back.
+An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. Select the Chat title to switch Chats in the same Connected Folder. The menu keeps **New Chat** in reach above the scrolling list. Expand a Chat to see its children. The menu reveals the selected row as you move through the list.
+
+Home, End, Page Up and Page Down move through the focused transcript. You can also drag its scrollbar, including in a long Chat that draws only the messages near the viewport. Scroll back to read while a reply arrives. Switching Chats in the window keeps your place in that message. **Latest** returns to the newest reply and follows new messages. Wide tables and code blocks scroll sideways within the reply. **Copy** on a code block copies the complete code.
+
+The sidebar and Worker list keep the ends of long Connected Folder names visible. Hover a shortened name to see it in full.
+
+Open file windows follow changes to Connected Folders made through the CLI or by a Worker. A newly connected Worker appears in the sidebar and in the other Workers’ `@` suggestions.
+
+The Chat shows progress updates in Turn Steps alongside the commands and Chat Report. Codex labels its progress updates. For Claude Code, Pi and ACP agents, AmpleFile uses assistant text before a tool call as progress when a separate final answer follows. The full text stays in the transcript. Replies without complete presentation data display their full text.
 
 The transcript shows the request’s Work progress, including its checklist,
 delegated Workers and selected result files. When delegated results are ready
 for a manual follow-up, **Continue with Saved Results** starts the next turn
 of the same request in the Worker Chat or the AmpleFile Agent. Work progress
-shows questions below the checklist. Typed answers return when you switch
-back to the Chat in the same window. A saved answer is offered as
+shows questions below the checklist. **View Question** opens the child Chat
+that needs an answer. Tab and Shift+Tab move through the choices, text
+fields and **Send Answer**. Escape returns to the parent Chat. Unsent answers
+and selections return when you switch back to the same open question in the
+window. In questions that allow one choice, use the arrow keys to select
+an option. Typing a custom answer clears the selected option. A saved answer is offered as
 **Continue with Saved Answer**. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
 
 The transcript folds completed tool steps and opens recorded reasoning,
@@ -270,9 +288,9 @@ The latest saved reply can show a **Turn Summary** and a suggested prompt
 that fills the composer. Generated pictures can be copied, opened in the
 system viewer or retried when their preview fails to load.
 
-Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
+Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move one Worker at a time. Page Up and Page Down move through longer lists. Home and End reach the first and last matches. Scrolling with the pointer over the list highlights the Worker beneath it. Press Return or Tab to insert the highlighted name, or Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
 
-Return steers a running turn when the harness accepts steering and the draft is plain text. Ctrl+Return queues a follow-up, with its attachments and addressed Workers, for the running turn to settle. It appears after the messages in the transcript. **Edit** or Up Arrow in an empty message box retrieves it. If another turn starts first, the follow-up waits for that turn to end. Stop in that Chat returns the draft to the composer. A Stop elsewhere holds it for editing. The host shares the queue across windows for the host session. Unsent composer text survives a relaunch and is removed when its Chat is deleted.
+Return steers a running turn when the harness accepts steering and the draft is plain text. Ctrl+Return queues a follow-up, with its attachments and addressed Workers, for the running turn to settle. It appears after the messages in the transcript. **Edit** or Up Arrow in an empty message box retrieves it. If another turn starts first, the follow-up waits for that turn to end. Stop in that Chat returns the draft to the composer. A Stop elsewhere holds it for editing. The host shares the queue across windows for the host session. Each Chat has its own draft. Switching Chats keeps the insertion point for unchanged text. Undo stays in the current editor. Unsent composer text survives a relaunch and is removed when its Chat is deleted.
 
 In the sidebar’s **Chats** section, **Filter** switches between **All Chats** and Chats for the current Connected Folder. **Show Archived** includes archived Chats. Each window remembers these settings across tabs and after Quit. New windows start with all active Chats. An archived row is marked **Archived**. Open it to read the transcript and use **Restore** in place of the composer. The sidebar row menu and the folder tab also offer **Archive** or **Restore to Active**. If the request is still waiting for an answer or delegated work, **Stop** remains available after the harness finishes its turn. The work view shows the request's checklist, delegated Workers, files and any saved continuation available to use.
 
@@ -287,7 +305,7 @@ can replay the last painted panel while the new Chat takes input. Work Steps
 use the same inert paint when their disclosure closes. Both effects honor
 the app and device Reduce Motion preferences. [Motion inventory](../benchmarks/native/product-parity/motion/inventory.md) [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
 
-Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
+Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Absolute paths and local file URLs must match a visible file in the Chat’s Connected Folder exactly. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 
 The Engine requests full filesystem access for first and resumed Codex turns. It declines Codex command, file and MCP approval requests in-band. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. Claude Code permission requests receive a decline with guidance to use `chat ask`. Active Copilot and Antigravity Chats use ACP’s per-call grant in full-access mode for every tool kind. The Engine selects an offered `allow_once` option for the active session. Live harness questions still appear in their owning Chat. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
 
@@ -309,8 +327,12 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 
 ### AmpleFile Agent
 
-**View → Toggle AmpleFile Agent** (Ctrl+J on Linux) opens or closes the
-400 × 560 AmpleFile Agent popover. On X11 it opens near the invoking
+**View → Toggle AmpleFile Agent** (⌘J on macOS, Ctrl+J on Linux) opens or closes the
+400 × 560 AmpleFile Agent popover. On macOS the popover opens beneath
+the menu bar icon. It accepts keyboard input while another app is in
+front. Click outside it to dismiss it. Click the icon again to return.
+
+On X11 it opens near the invoking
 window's top-right corner or beside the tray pointer. With neither
 anchor it uses the work-area corner nearest the desktop panel. The
 popover requests exclusion from the taskbar and pager. On Wayland, a
@@ -335,8 +357,19 @@ window switcher, as it does for the 0.4.1 tray window.
 Escape first closes
 any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
-in-progress rename. **New Chat** and Ctrl+N are available after the host
-confirms a send. In **Chats**, search saved titles, browse date groups, and
+in-progress rename. While AmpleFile is running, the popover also remembers
+your place in the conversation and the Chats list, expanded branches and
+the selected child Chat. Unsent answers stay in memory for the same open
+question. Reopening the popover never sends one.
+
+In **Chats**, Search stays visible above the results. From Search,
+press Down to enter the list or Up to reach the last result. Right
+expands a branch or enters it. Left collapses it or returns to its parent.
+Return opens the focused Chat. Changing the search starts at the top.
+**New Chat** (⌘N on macOS, Ctrl+N on Linux) is available after the host
+confirms a send. After the first successful reply, the selected provider can
+name the AmpleFile Agent Chat from its opening request. A manual title takes
+precedence. In **Chats**, search saved titles, browse date groups, and
 open a Chat or its recorded children. Rows show Working, Question, Needs
 Your Answer, and Draft when applicable.
 The row action renames an idle Chat or moves it into Recently Deleted.
@@ -561,7 +594,83 @@ An application action batch accepts up to 20 actions, 128 drag points per drag, 
 
 X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
 
-Computer Control tools refuse fields outside their advertised schema so a misspelled target field cannot change how an action is interpreted. **Take Over** in Settings → Computer Control revokes the selected turn's control and makes that turn's previous references unusable. The rest of its Chat can continue.
+Computer Control tools refuse fields outside their advertised schema so a misspelled target field cannot change how an action is interpreted. **Take Over** in Settings → Computer Control stops the selected turn and revokes its control. Its previous references become unusable. You can continue the Chat with a new message.
+
+## Build the Apple silicon preview
+
+**AmpleFile Rust Development** uses its own profile under `~/Library/Application Support`, its own menu bar item and separate app, Engine and Computer Control signing identities. It can run alongside **AmpleFile**. A Connected Folder still stores portable data in the actual folder. Use disposable folders when comparing the two apps. Installed AI tools may share their vendor sign-ins.
+
+The Mac Engine keeps a pipe open to a small reader in each provider process group and each noninteractive background job group. If the Engine crashes, the reader detects the closed pipe and stops its own group. A process that has detached into another group is outside this cleanup. Interactive jobs receive a terminal hangup. The [headless lifetime check](../benchmarks/native/engine/lifetime/README.md) tests desktop loss, reattachment and interrupted storage writes. [Automations](automations.md) use Darwin’s continuous and awake clocks to detect sleep gaps.
+
+In **Settings → Computer Control**, choose **Check Permissions**. Choose **Allow Computer Control…** to request access for **AmpleFile Rust Development Computer**. In **System Settings → Privacy & Security**, enable it under **Accessibility** for controls and input, and under **Screen & System Audio Recording** for window images. The helper captures no audio. Return to AmpleFile and choose **Check Permissions**. A permission check can restart an idle helper after a denial. The preview has a separate identity from the released app. An ad hoc rebuild can invalidate a grant. If a switch is on and the corresponding check still fails, remove only the development helper’s old entry and request the permission again.
+
+A Worker can open an installed app using `/usr/bin/open -a "Calculator"`, then find its window with `find_roots` in the same turn. Use `/usr/bin/open -R "/absolute/path/to/item"` to reveal a known file or app in Finder. This selects the item and leaves it closed. No app-specific Extension is needed. Start with `observe_ui` and the returned window ref. The default Mac outline uses Accessibility alone. Search it, read exposed text, wait for changes, press a button or set an editable value in the background when the app supports it.
+
+In a macOS Open panel, use the focused dialog returned by `find_roots`. The panel can have its own window or be a sheet attached to another window. Send Command-Shift-G and observe the focused **Go to Folder** sheet. When the helper confirms that the sheet and panel belong together, `act_ui` returns a new window ref for `observe_ui`. Otherwise call `find_roots` again with the same PID. Stop if it is missing. Use Command-A and `typeText` on the focused field to replace any previous path. Check the entered path before pressing Return. Find the focused panel again and verify the selected item before pressing **Open**. The panel can close before macOS acknowledges the press. Check the receiving window for the result before considering another action. A file label can look like an editable text field. The helper treats these labels as file items when the panel supplies a file URL.
+
+In a macOS Save panel, use **Go to Folder** for the full destination folder path. Read it back before pressing Return. The **Where** control shows the folder name, which can be shared by several paths. Enter only the filename in **Save As**. Check its extension and the destination before pressing **Save** once. Verify the result in the receiving window. Stop at an unexpected replacement prompt. The outline puts these controls ahead of the file listing in expanded panels. In column view, a long ancestor list can show just the selected and visible rows. Expand the marked list for more. Use `read_text` on **Where** to read the current displayed folder name again.
+
+A custom picker can expose ordinary controls or draw its own rows. Observe the focused dialog, check the selected filename and confirm once. Use `press` for an accessible button. For drawn rows, inspect the window with `visualText`, check its image and use `click` on the matching `RecognizedText` ref. Recheck the selection before confirming.
+
+A sheet replaces its covered window as an input target. A reference from the previous sheet can expire even when the host app stays open. On a sheet transition, look up the current dialog before taking the next action. The helper routes keyboard events through the foreground session for AppKit Open and Save panels and their path sheet. It checks the focused control, active app and sheet ancestry before dispatch. Other keyboard events target the chosen process directly.
+
+Choose `mode: "visual"` to include a PNG of that window or `"visualText"` to add local Vision text recognition. The image and any recognized text are tool results that may be sent to the selected model and kept in its session. Use an image-capable model for visual work. The helper requests just the selected window and never falls back to a whole display. A recognized line is a frozen image target. Use its ref with `read_text`, `moveMouse`, `click` or `scroll`. It can be misread and does not imply the presence of a button.
+
+Use `act_ui` with the latest `stateId`. Send `focus` before foreground input if necessary. For example, after observing a text box at pixel (230, 110) in the current window image, a batch can contain
+
+```json
+[
+  {"action":"click","x":230,"y":110},
+  {"action":"keypress","keys":["cmd","a"]},
+  {"action":"typeText","text":"Café"}
+]
+```
+
+Coordinates are pixels from the returned image’s top left, with x increasing rightward and y downward. Use the reported image dimensions even if a viewer resizes it. For a drag, send a `path` of at least two distinct points such as `[{"x":50,"y":80},{"x":160,"y":80}]`. Pointer actions use the shared Mac cursor. A right click can open a separate menu. Find it with the same PID and `kind: "menu"`, then observe that root in `visualText`. After each batch, check the returned state or find the window again if it closed. Stop on uncertain delivery and check what changed before repeating an action.
+
+The helper checks the selected window, its geometry and the visible target before pointer input. Keyboard input requires the selected window and a confirmed focus. Secure Input and protected fields block typing. A person moving the mouse or typing invalidates an observed input state. A temporary, listen-only mouse event tap distinguishes the helper’s tagged pointer events from other input during each gesture. Before moving on to another action, it waits for the last tagged event to reach the session. Outside those gestures the helper checks event counts. It does not collect keystrokes. Stop or loss of the active turn interrupts gestures and releases held keys or buttons. Desktop-wide and cross-window drags are outside this preview.
+
+For a button with a unique name, `act_ui` can press by its exact observed `label`. Include the observed `ref` to distinguish buttons that share a name. An ambiguous label or a mismatch with the reference stops the entire batch before input. The helper checks the label on the same button again at each press. A button that changes mid-batch stops further input. Check the earlier effects before continuing.
+
+The Mac helper reads and writes complete messages without a fixed byte cutoff on text edits or replies. Long observations have a preview and a continuation. Use `read_text` with the returned reference and offset to keep reading. The current result stays available in full while older results may expire. On macOS, harness events and MCP calls are read to the end of each message. Saved Chats and the shared host protocol have their own size budgets. A turn still has finite resources, timeouts and the provider’s own context window.
+
+Use an arm64 shell with full Xcode selected, CMake, Python 3 and Rust with Cargo on the path. This build was checked with Rust 1.100.1. GPUI compiles Metal shaders at runtime. The model directory below comes from a local Mac installation of AmpleFile. The packager checks the model digest and copies the model and licenses into the preview.
+
+```sh
+set -e
+export MACOSX_DEPLOYMENT_TARGET=14.0
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+cargo fetch --locked --target aarch64-apple-darwin
+python3 scripts/fetch-reader-models.py
+cargo build --release --workspace --locked --offline \
+  --features amplefile-core/llama-cpp-2 --bins --example local_candidate --example local_macos
+models="/Applications/AmpleFile.app/Contents/Resources/index-model"
+out=$(mktemp -d "${TMPDIR:-/tmp}/amplefile-build.XXXXXX")
+bundle=$(target/release/examples/local_candidate target/release "$models" "$out")
+app=$(target/release/examples/local_macos "$bundle" "$out")
+codesign --verify --deep --strict "$app"
+printf '%s\n' "$app"
+```
+
+By default the result is ad hoc signed for local testing. To give the standalone helper a consistent local signing identity, append `--sign-development-helper` to the `local_macos` command. This requires a usable, unambiguous Apple Development identity. Only the helper uses that identity. The outer app and Engine remain ad hoc signed. The app version comes from the Rust workspace. The [packaging notes](../benchmarks/native/packages/README.md#apple-silicon) describe the Engine and helper checks. Quit any running Rust preview before opening a new build. For an isolated window and CLI session, run the following in the same shell.
+
+```sh
+scratch=$(mktemp -d)
+scratch=$(cd "$scratch" && pwd -P)
+mkdir -p "$scratch/home/Documents/Sample"
+export AMPLEFILE_DESKTOP_STATE_DIR="$scratch/profile"
+export AMPLEFILE_CLI_STATE_DIR="$scratch/profile"
+open -n -a "$app" --env "HOME=$scratch/home" \
+  --env "AMPLEFILE_DESKTOP_STATE_DIR=$scratch/profile" \
+  --env "AMPLEFILE_CLI_STATE_DIR=$scratch/profile" \
+  --env AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1 --args "$scratch/home/Documents/Sample"
+# Once the window opens
+"$app/Contents/MacOS/amplefile" connected-folders list --json
+"$app/Contents/MacOS/amplefile-desktop" --quit
+```
+
+For the workspace tests, set `TMPDIR` to a short, private, physical path such as the result of `cd "$(mktemp -d)" && pwd -P`. The system temporary directory often starts with the symlink `/var`. Set `AMPLEFILE_TEST_SECOND_VOLUME` to a writable scratch directory on a separate mounted filesystem for cross-volume moves, forced interruptions, metadata checks and managed folder recovery. A disposable 256 MiB APFS disk image works. Keep Cargo’s build cache and reader model cache available if using a separate test home.
 
 ## Build a complete local Fedora bundle
 
@@ -610,7 +719,7 @@ The Linux CLI comparison checks released read, refusal and mutation responses, i
 
 On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. On Wayland, file selections and drops share the window toolkit's seat data device. [GNOME qualification](../benchmarks/native/product-parity/live-gnome/README.md) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
 
-On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
+On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. A spelling-only rename such as `Draft.txt` to `draft.txt` works on case-insensitive APFS volumes and can be undone in a Connected Folder. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 
 **New Folder with Selection** creates **New Folder With Items** beside the selected siblings and moves them into it as one window action. In a Connected Folder, the host checks for unfinished work before it creates a safety checkpoint or a folder. The window selects the new folder and opens the Rename dialog. If placement fails after the folder was created, the window reports the failure and retains the inverse for completed moves. Undo removes the grouping folder only if its identity still matches and it is empty. The inverse is available during the Engine session.
 
@@ -618,7 +727,7 @@ Copy and move operations that run for at least 600 ms show progress above the pa
 
 Recents uses Name, Date Modified and Where columns. Search filters Recents by name. Return opens the selected file in its default app. Folder Search groups name matches before text matches, counts a path once, and pauses after 10,000 results per run. Keep Searching resumes the saved cursor. A Connected Folder's Search can send the query to its Worker in a new Chat.
 
-Trash opens in the current file tab. Select an item to see its original location, deletion date and size. On Linux, Trash lists the items from drives it could check and names the drives it could not check. **Try Again** rescans the drives. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. Empty Trash reads the current Trash contents after confirmation and checks the identity of each item before removing it. A running deletion can be stopped between items.
+Trash opens in the current file tab. On Linux, select an item to see its original location, deletion date and size. Put Back restores the selected items. On Mac, use Finder for Put Back. The Mac app checks the home Trash and local drives. If it cannot access the home Trash, it reports the error. On both platforms, Trash lists items from drives it could check and names drives it could not check. **Try Again** rescans the drives. Delete Immediately and Empty Trash ask for confirmation. Empty Trash reads the current Trash contents after confirmation and checks the identity of each item before removing it. A running deletion can be stopped between items.
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
 Deleting a file or folder from a Connected Folder uses History when it captured all the file contents and the item has ordinary permissions. Recently Deleted retains items with private or executable modes, hard links, extended attributes, or other metadata a byte-only checkpoint cannot reproduce. It also keeps the whole item when History skips material. Files restored from a byte-only deletion checkpoint and folders it recreates use owner-only permissions. A window delete checks the selection, saves one restore point per Connected Folder, and records a receipt for each row it attempts. An ordinary Recently Deleted item can be restored while a Worker runs. The recovery destination is excluded from the Worker’s changes and from created-files handoffs. **Delete Now** asks for confirmation and records one act. Ordinary recovery uses a 65,536-entry budget for size measurement and marks over-budget trees Held when permanent deletion cannot verify them.
@@ -678,7 +787,8 @@ publishes and checks the copy before releasing the original. If History
 cannot recover every part of the original, Recently Deleted keeps it whole
 and the transfer result names the recovery entry. The preview leaves an
 original in place when cross-volume verification cannot preserve ownership,
-extended attributes, flags or hard-link identity. File-window copies carry
+extended attributes, flags or hard-link identity. On Mac, a native access
+control list also prevents the original from being discarded. File-window copies carry
 bytes, ordinary permissions, timestamps, and link targets. A cross-volume
 transfer that lands a copy without an original extended attribute retains
 both paths. Recovery-store transfers still verify the original metadata.

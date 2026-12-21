@@ -15,6 +15,7 @@ pub(crate) const MESSAGE_HINT: &str = "Message AmpleFile Agent";
 actions!(management, [OpenAgent, ToggleAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
+
 pub fn bind(cx: &mut App) {
     // A popover-level New Chat shortcut also applies when a text input has focus.
     cx.intercept_keystrokes(|event, w, cx| {
@@ -180,6 +181,11 @@ impl FileManager {
         if let Some(history) = &mut self.chat.agent_history {
             history.open = false;
         }
+        // A read-only child has no composer. Incoming drafts belong
+        // to the conversation that owns the selected child.
+        if self.chat.child.is_some() {
+            self.open_chat(self.chat.id.clone(), w, cx);
+        }
         self.chat.tab = chat::PanelTab::Chat;
         let staged = std::mem::take(&mut self.chat.agent_state.pending_drafts);
         self.chat.input.update(cx, |input, cx| {
@@ -255,7 +261,9 @@ impl FileManager {
     }
 
     pub fn load_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.read_sidebar_chats(true, cx);
+        // Fetch the child tree and the portable logs in parallel. Resolve
+        // the selected Chat against both, regardless of which read wins.
+        let children = self.scan_sidebar_chats(true, cx);
         self.chat.agent_state.loading_chat = true;
         self.chat.agent_state.load_error = None;
         self.chat.tab = chat::PanelTab::Chat;
@@ -309,6 +317,7 @@ impl FileManager {
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
+            children.await;
             let _ = this.update_in(w, |this, w, cx| {
                 this.chat.busy = false;
                 this.chat.agent_state.loading_chat = false;
@@ -322,12 +331,7 @@ impl FileManager {
                         this.sidebar.folders = folders;
                         this.refresh_worker_registry(w, cx);
                         this.observe_agent_activity(cx);
-                        if let Some(id) = id {
-                            this.open_chat(id, w, cx);
-                        } else {
-                            this.new_agent_chat(w, cx);
-                        }
-                        this.restore_agent_session(session, w, cx);
+                        this.restore_agent_session(id, session, w, cx);
                     }
                     Err(e) => this.chat.agent_state.load_error = Some(e.to_string()),
                 }
@@ -342,7 +346,7 @@ impl FileManager {
 impl FileManager {
     fn dismiss_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.stash_draft(cx);
-        self.save_agent_session(cx);
+        self.save_agent_session(w, cx);
         w.remove_window();
     }
 }

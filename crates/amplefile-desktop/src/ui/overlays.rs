@@ -5,8 +5,9 @@ use super::{
     tokens::*,
 };
 use gpui::{
-    AnyView, App, AppContext, BoxShadow, Div, ElementId, FontWeight, IntoElement, Pixels, Render,
-    Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, px, relative,
+    AnyView, App, AppContext, Bounds, BoxShadow, Corner, Div, ElementId, FontWeight, IntoElement,
+    Pixels, Render, Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, px,
+    relative,
 };
 
 fn shadow(y: Pixels, blur: Pixels, color: Rgba) -> Vec<BoxShadow> {
@@ -22,6 +23,24 @@ fn shadow(y: Pixels, blur: Pixels, color: Rgba) -> Vec<BoxShadow> {
 pub struct PopoverSurface;
 
 impl PopoverSurface {
+    /// Both Settings and the composer use the larger side of the trigger.
+    /// Settings measures against the window, the composer against its own pane.
+    pub fn placement(
+        limits: Bounds<Pixels>,
+        trigger: Bounds<Pixels>,
+        right: bool,
+    ) -> (Corner, Pixels) {
+        let top = trigger.top() - limits.top();
+        let bottom = limits.bottom() - trigger.bottom();
+        let anchor = match (right, top >= bottom) {
+            (false, false) => Corner::TopLeft,
+            (true, false) => Corner::TopRight,
+            (false, true) => Corner::BottomLeft,
+            (true, true) => Corner::BottomRight,
+        };
+        (anchor, top.max(bottom))
+    }
+
     pub const MODEL_WIDTH: Pixels = px(280.);
     pub const CONTEXT_WIDTH: Pixels = px(248.);
     pub const TRIGGER_GAP: Pixels = SPACE_9;
@@ -356,17 +375,22 @@ impl CompletionList {
                     .max_w(relative(0.45)),
             )
             .child(
-                ui.ellipsized(path.into(), Text::Compact, true, None)
-                    .flex_1()
-                    .text_right()
-                    .text_color(if selected {
-                        Rgba {
-                            a: 0.8,
-                            ..ui.palette.on_accent
-                        }
-                    } else {
-                        ui.palette.subtle
-                    }),
+                ui.ellipsized(
+                    path.into(),
+                    Text::Compact,
+                    super::ellipsis::Trim::Start,
+                    None,
+                )
+                .flex_1()
+                .text_right()
+                .text_color(if selected {
+                    Rgba {
+                        a: 0.8,
+                        ..ui.palette.on_accent
+                    }
+                } else {
+                    ui.palette.subtle
+                }),
             )
     }
 
@@ -504,5 +528,37 @@ impl Render for Tooltip {
             .pl(SPACE_14)
             .pt(SPACE_20)
             .child(Self::surface(self.ui, self.label.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{px, size};
+
+    #[test]
+    fn model_popovers_fit_the_larger_side_in_settings_and_an_offset_panel() {
+        let rect = |top, height| Bounds {
+            origin: point(px(20.), px(top)),
+            size: size(px(280.), px(height)),
+        };
+        let window = rect(0., 632.);
+        let panel = rect(340., 292.);
+        assert_eq!(
+            PopoverSurface::placement(window, rect(500., 28.), true),
+            (Corner::BottomRight, px(500.))
+        );
+        assert_eq!(
+            PopoverSurface::placement(window, rect(70., 28.), false),
+            (Corner::TopLeft, px(534.))
+        );
+        assert_eq!(
+            PopoverSurface::placement(panel, rect(380., 28.), true),
+            (Corner::TopRight, px(224.))
+        );
+        assert_eq!(
+            PopoverSurface::placement(panel, rect(580., 28.), false),
+            (Corner::BottomLeft, px(240.))
+        );
     }
 }

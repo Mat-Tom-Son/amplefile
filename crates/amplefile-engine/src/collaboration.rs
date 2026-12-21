@@ -519,6 +519,17 @@ impl Engine {
                 return Err(crate::EngineError::failure("The Engine is shutting down."));
             }
             let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
+            // The continuing turn can itself be what makes the Chat busy.
+            // Keep the same receipt replayable and pending replies queueable.
+            if q.state.as_deref() == Some("answered")
+                && let Some(task) = q.continuation_task_id.as_deref()
+            {
+                if task == receipt.to_string() && q.answer.as_deref() == Some(text) {
+                    drop(_writer);
+                    return self.get(receipt).map(Some);
+                }
+                return Err(RequestError::QuestionAlreadyAnswered.into());
+            }
             let chat = r.owner().conversation_id.as_deref().ok_or_else(missing)?;
             let folder = r.owner().connected_folder_id.as_deref();
             let busy = lock(&self.inner.state)

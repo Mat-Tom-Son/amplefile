@@ -92,6 +92,18 @@ See [Worker tools](docs/worker-tools.md).
 
 ## Computer Control and the built-in browser
 
+The [Rust Mac preview](docs/native-rust.md#build-the-apple-silicon-preview)
+uses **AmpleFile Rust Development Computer**. Its default observation reads
+accessible controls without a screenshot. A visual observation requests one
+window image, optionally with on-device text recognition. These results can
+reach the selected model and its local session. The helper captures no audio
+and saves no screenshot file. Text continuations live in memory for the turn.
+To stop when you take over, the helper checks input event counts. During a
+pointer gesture it also listens for mouse events and checks their source.
+It discards the events immediately and does not listen for key contents.
+
+The following details describe the Electron app.
+
 Computer Control observes during requested work, not through continuous
 desktop recording. It captures the observations a Worker or the AmpleFile
 Agent asks for, using the macOS permissions granted to its helper,

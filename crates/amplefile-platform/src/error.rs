@@ -91,9 +91,7 @@ pub(crate) enum DriveProblem {
     ListingTooLarge,
     MountDenied,
     EjectDenied(String),
-    #[cfg(target_os = "linux")]
     Changed,
-    #[cfg(target_os = "linux")]
     StillMounted,
     #[cfg(target_os = "linux")]
     InvalidListing,
@@ -143,9 +141,7 @@ impl fmt::Display for DriveProblem {
             Self::ListingTooLarge => f.write_str("Drive list is too large."),
             Self::MountDenied => f.write_str("This drive cannot be mounted."),
             Self::EjectDenied(name) => write!(f, "“{name}” can’t be ejected."),
-            #[cfg(target_os = "linux")]
             Self::Changed => f.write_str("The drive changed. Try Eject again."),
-            #[cfg(target_os = "linux")]
             Self::StillMounted => f.write_str("The disk still has mounted filesystems."),
             #[cfg(target_os = "linux")]
             Self::InvalidListing => f.write_str("Invalid drive listing."),

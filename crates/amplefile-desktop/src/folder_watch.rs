@@ -22,6 +22,7 @@ enum WatchedNames {
     FolderEntries { show_hidden: bool },
     ChatTranscripts,
     Role,
+    Registrations,
 }
 
 impl WatchedNames {
@@ -29,6 +30,7 @@ impl WatchedNames {
         match self {
             Self::FolderEntries { show_hidden } => entry_visible(folder, name, *show_hidden),
             Self::Role => name == "role.json",
+            Self::Registrations => name == amplefile_core::Registry::FILE_NAME,
             Self::ChatTranscripts => name
                 .to_str()
                 .and_then(|n| n.strip_suffix(".jsonl"))
@@ -64,6 +66,21 @@ enum ChangeWatch {
 struct Hub {
     commands: mpsc::Sender<ChangeWatch>,
 }
+// The macOS notify backend stops and recreates its shared FSEvents stream
+// whenever the set of paths changes. Existing clients can lose a pending
+// event in that gap, including a Worker's last write before a tab switch.
+#[cfg(target_os = "macos")]
+fn rescan_after_restart(subs: &Subscribers) {
+    for target in subscriptions(subs)
+        .values()
+        .flat_map(|clients| clients.values())
+    {
+        if let Ok(mut changes) = target.changes.lock() {
+            changes.all = true;
+        }
+        let _ = target.wake.try_send(());
+    }
+}
 fn run_watcher(
     mut watcher: RecommendedWatcher,
     subs: Subscribers,
@@ -78,11 +95,23 @@ fn run_watcher(
                 connected,
             } => {
                 let first = !subscriptions(&subs).contains_key(&folder);
+                // On macOS notify stops the shared stream *before* checking
+                // the path. A Connected Folder may have no conversations yet.
+                // Restarting for that missing directory wakes the sidebar,
+                // which retries the same subscription and rescans every tab.
+                #[cfg(target_os = "macos")]
+                if first && let Err(error) = std::fs::metadata(&folder) {
+                    let _ = connected.send(Err(error));
+                    continue;
+                }
                 // The OS backend may run its event callback while watch() waits.
                 let result = if first {
-                    watcher
+                    let result = watcher
                         .watch(&folder, RecursiveMode::NonRecursive)
-                        .map_err(io::Error::other)
+                        .map_err(io::Error::other);
+                    #[cfg(target_os = "macos")]
+                    rescan_after_restart(&subs);
+                    result
                 } else {
                     Ok(())
                 };
@@ -109,6 +138,8 @@ fn run_watcher(
                 };
                 if empty {
                     let _ = watcher.unwatch(&folder);
+                    #[cfg(target_os = "macos")]
+                    rescan_after_restart(&subs);
                 }
             }
         }
@@ -270,6 +301,10 @@ impl Subscription {
 
     pub(crate) fn role(root: &Path) -> io::Result<Self> {
         Self::subscribe(root.join(".amplefile"), WatchedNames::Role)
+    }
+
+    pub(crate) fn registrations(state: &Path) -> io::Result<Self> {
+        Self::subscribe(state.canonicalize()?, WatchedNames::Registrations)
     }
 
     fn subscribe(folder: PathBuf, names: WatchedNames) -> io::Result<Self> {
@@ -564,6 +599,89 @@ impl FileManager {
 mod tests {
     use super::*;
 
+    #[test]
+    fn registry_watch_observes_atomic_folder_registration() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let folder = fixture.path().join("Book Fair");
+        std::fs::create_dir(&state)?;
+        std::fs::create_dir(&folder)?;
+        let watch = Subscription::registrations(&state)?;
+        assert!(
+            !WatchedNames::Registrations.includes(&state, std::ffi::OsStr::new("settings.json"))
+        );
+        let registered = amplefile_core::Registry::connect(&state, &folder)?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let changes = watch.take_changes();
+            if changes.all
+                || changes
+                    .paths
+                    .contains(&watch.folder.join(amplefile_core::Registry::FILE_NAME))
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing registry update"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let registry = amplefile_core::Registry::load(&state)?;
+        assert_eq!(
+            registry.root_at(&folder).map(|f| &f.id),
+            Some(&registered.id)
+        );
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_missing_conversations_directory_does_not_wake_existing_watches() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let requests = root.path().join("requests");
+        std::fs::create_dir(&requests)?;
+        let missing = root.path().join(".amplefile/conversations");
+        let watcher = notify::recommended_watcher(|_| {}).map_err(io::Error::other)?;
+        let (commands, rx) = mpsc::channel();
+        let (connected, results) = mpsc::channel();
+        let (wake, events) = async_channel::bounded(1);
+        for folder in [requests, missing] {
+            commands
+                .send(ChangeWatch::Add {
+                    folder,
+                    id: Uuid::new_v4(),
+                    subscriber: Subscriber {
+                        names: WatchedNames::ChatTranscripts,
+                        changes: Pending::default(),
+                        wake: wake.clone(),
+                    },
+                    connected: connected.clone(),
+                })
+                .unwrap();
+        }
+        drop(commands);
+        run_watcher(watcher, Subscribers::default(), rx);
+        results.try_recv().unwrap()?;
+        assert_eq!(
+            results.try_recv().unwrap().unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(events.is_empty());
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn adding_a_new_watch_reconciles_existing_fsevents_subscriptions() -> io::Result<()> {
+        let first = tempfile::tempdir()?;
+        let second = tempfile::tempdir()?;
+        let watching = Subscription::open_listing(first.path(), false)?;
+        let _another = Subscription::open_listing(second.path(), false)?;
+        assert!(watching.take_changes().all);
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_watched_folder_alias_patches_and_removes_the_original_row() -> io::Result<()> {
@@ -582,6 +700,13 @@ mod tests {
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             loop {
                 let changes = watch.take_changes();
+                // FSEvents can coalesce creation of this new directory with
+                // its first edit. Mirror the window's full refresh in that case.
+                #[cfg(target_os = "macos")]
+                if changes.all {
+                    *listing = file_list::Listing::folder(list_folder(&alias, false)?);
+                    return Ok(());
+                }
                 if !changes.paths.is_empty() {
                     assert_eq!(changes.paths, BTreeSet::from([original_path.clone()]));
                     listing.patch(

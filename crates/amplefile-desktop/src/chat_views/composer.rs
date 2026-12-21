@@ -21,7 +21,7 @@ impl FileManager {
         let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
             || self.chat.send_focus.is_focused(window);
         let accent = gpui::rgb(crate::appearance::accent_roles().focus);
-        let mentions = self.worker_mentions(cx);
+        let mentions = self.worker_mentions(window, cx);
         let mention_keys = mentions.is_some();
         let enabled = !self.chat.stopping && (running || can_send);
         let label = if self.chat.stopping {
@@ -144,7 +144,10 @@ impl FileManager {
                         ),
                 )
             })
-            .children(self.follow_up_prompt(cx))
+            .children(
+                self.follow_up_prompt(cx)
+                    .map(|prompt| div().min_w_0().mb(SPACE_8).child(prompt)),
+            )
             .children(self.reference_chips(cx))
             .child(
                 Field::layout(ui, FieldKind::Message)
@@ -232,6 +235,7 @@ impl FileManager {
             .focused_with(input.focus_handle(cx))
             .properties(|node| {
                 node.set_value(input.value().to_string());
+                self.describe_worker_mentions(node);
                 if disabled {
                     node.set_disabled();
                 }
@@ -272,11 +276,7 @@ impl FileManager {
     fn model_control(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
         let setup = picker.needs_setup();
-        let caption_text = if self.agent && setup {
-            "Choose Model".into()
-        } else {
-            picker.label()
-        };
+        let caption_text = picker.label();
         let name = if setup {
             caption_text.clone()
         } else {
@@ -316,7 +316,11 @@ impl FileManager {
                     node.set_disabled();
                 }
                 if !setup {
-                    node.set_has_popup(accesskit::HasPopup::Listbox);
+                    node.set_has_popup(if cfg!(target_os = "macos") {
+                        accesskit::HasPopup::Menu
+                    } else {
+                        accesskit::HasPopup::Listbox
+                    });
                     node.set_expanded(expanded);
                     if expanded {
                         node.set_controls(vec![crate::accessibility::id("composer-model-list")]);
@@ -337,7 +341,7 @@ impl FileManager {
             crate::motion::MotionPopover::shared(
                 "chat-models",
                 picker.open,
-                description.press(
+                description.focused_with(picker.trigger.clone()).press(
                     control,
                     cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                         if matches!(event, gpui::ClickEvent::Keyboard(_)) {

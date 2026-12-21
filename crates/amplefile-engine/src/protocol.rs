@@ -217,7 +217,7 @@ pub fn codex(
                 sink.finish_thought()?;
                 let id = field(params, "itemId")?;
                 let text = params["delta"].as_str().unwrap_or_default();
-                messages.update(id, text, false, sink)?;
+                messages.update(id, text, None, sink)?;
             }
             Some("item/reasoning/summaryTextDelta") if params["turnId"] == turn_id => {
                 sink.thought(params["delta"].as_str().unwrap_or_default())?;
@@ -238,7 +238,7 @@ pub fn codex(
                 messages.update(
                     field(item, "id")?,
                     item["text"].as_str().unwrap_or_default(),
-                    true,
+                    Some(item["phase"].as_str().unwrap_or_default()),
                     sink,
                 )?;
             }
@@ -270,7 +270,11 @@ pub fn codex(
                     }
                     let status = if m == "item/started" {
                         "running"
-                    } else if item["status"] == "failed" || item["error"].is_object() {
+                    } else if item["status"] == "failed"
+                        || item["error"].is_object()
+                        || (kind == "commandExecution"
+                            && item["exitCode"].as_i64().is_some_and(|code| code != 0))
+                    {
                         "failed"
                     } else {
                         "succeeded"
@@ -309,6 +313,7 @@ pub fn codex(
                             .flatten()
                             .filter(|change| change["kind"]["type"] != "delete")
                             .filter_map(|change| change["path"].as_str()),
+                        item["durationMs"].as_u64(),
                     )?;
                     if kind == "imageGeneration"
                         && status == "succeeded"
@@ -321,6 +326,9 @@ pub fn codex(
             Some("turn/completed") if params["turn"]["id"] == turn_id => {
                 sink.finish_thought()?;
                 return if params["turn"]["status"] == "completed" {
+                    if let Some(segments) = messages.segments() {
+                        sink.reply_segments(segments)?;
+                    }
                     sink.usage(usage.finish(model.as_deref()))
                 } else {
                     Err(turn_failure::codex(
@@ -382,20 +390,69 @@ fn codex_grants_only_the_active_chats_amplefile_tool_call() {
     }
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ReplyKind {
+    Progress,
+    Final,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ReplySegment {
+    kind: ReplyKind,
+    start: usize,
+    end: usize,
+    pub(crate) order: usize,
+}
+
+struct CodexMessage {
+    id: String,
+    text: String,
+    kind: Option<ReplyKind>,
+    before_tool: usize,
+}
+
 #[derive(Default)]
 struct CodexMessages {
-    items: Vec<(String, String)>,
+    items: Vec<CodexMessage>,
     size: usize,
 }
 impl CodexMessages {
+    // The portable presentation uses UTF-16 offsets into the unchanged reply.
+    // Never infer phases from paragraph breaks or omit unclassified messages.
+    fn segments(&self) -> Option<Vec<ReplySegment>> {
+        if !(2..=256).contains(&self.items.len()) {
+            return None;
+        }
+        let mut start = 0;
+        let mut result = Vec::with_capacity(self.items.len());
+        for (index, item) in self.items.iter().enumerate() {
+            let kind = item.kind.clone()?;
+            if (kind == ReplyKind::Final) != (index + 1 == self.items.len())
+                || item.text.trim().is_empty()
+            {
+                return None;
+            }
+            let end = start + item.text.encode_utf16().count();
+            result.push(ReplySegment {
+                kind,
+                start,
+                end,
+                order: item.before_tool + index,
+            });
+            start = end + 2;
+        }
+        Some(result)
+    }
+
     fn update(
         &mut self,
         id: &str,
         text: &str,
-        replace: bool,
+        completed_phase: Option<&str>,
         sink: &mut Sink<'_>,
     ) -> crate::EngineResult<()> {
-        let index = self.items.iter().position(|(k, _)| k == id);
+        let index = self.items.iter().position(|item| item.id == id);
         let new = index.is_none();
         if new {
             if self.items.len() >= 2048 || id.len() > 1024 {
@@ -403,11 +460,22 @@ impl CodexMessages {
                     "Codex sent too many message items.",
                 ));
             }
-            self.items.push((id.to_owned(), String::new()));
+            self.items.push(CodexMessage {
+                id: id.to_owned(),
+                text: String::new(),
+                kind: None,
+                before_tool: sink.tool_count(),
+            });
         }
         let idx = index.unwrap_or(self.items.len() - 1);
         let last = idx + 1 == self.items.len();
-        let previous = &mut self.items[idx].1;
+        let replace = completed_phase.is_some();
+        self.items[idx].kind = match completed_phase {
+            Some("commentary") => Some(ReplyKind::Progress),
+            Some("final_answer" | "finalAnswer") => Some(ReplyKind::Final),
+            _ => None,
+        };
+        let previous = &mut self.items[idx].text;
         if replace && previous == text {
             return Ok(());
         }
@@ -431,10 +499,98 @@ impl CodexMessages {
         let all = self
             .items
             .iter()
-            .map(|(_, v)| v.as_str())
+            .map(|item| item.text.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
         sink.replace(&all)
+    }
+}
+
+// Keep completed assistant text followed by a tool call, never thought or
+// tool-result data. Claude and Pi supply a separate last answer. ACP streams it.
+#[derive(Default)]
+struct ToolProgress {
+    pending: String,
+    parts: Vec<(String, usize)>,
+    bytes: usize,
+    overflow: bool,
+}
+
+impl ToolProgress {
+    fn text(&mut self, block: &Value) {
+        if block["type"] == "text"
+            && let Some(text) = block["text"].as_str()
+        {
+            if self.overflow
+                || self.parts.len() >= 255
+                || self.bytes + text.len() > process::MAX_REPLY
+            {
+                self.overflow = true;
+                return;
+            }
+            self.bytes += text.len();
+            self.pending.push_str(text);
+        }
+    }
+
+    fn before_tool(&mut self, sink: &Sink<'_>) {
+        let text = std::mem::take(&mut self.pending);
+        if !self.overflow && !text.trim().is_empty() {
+            self.parts.push((text, sink.tool_count()));
+        }
+    }
+
+    fn finish_stream(&mut self, sink: &mut Sink<'_>) -> crate::EngineResult<()> {
+        // Keep the original stream if we can't describe all of it.
+        if self.parts.is_empty()
+            || self.pending.trim().is_empty()
+            || self.overflow
+            || self.bytes + self.parts.len() * 2 > process::MAX_REPLY
+        {
+            return Ok(());
+        }
+        let answer = std::mem::take(&mut self.pending);
+        self.finish(sink, answer.trim_start_matches(['\r', '\n']))
+    }
+
+    fn finish(&mut self, sink: &mut Sink<'_>, answer: &str) -> crate::EngineResult<()> {
+        let Self {
+            parts, overflow, ..
+        } = std::mem::take(self);
+        if overflow || parts.is_empty() || answer.trim().is_empty() {
+            return sink.replace(answer);
+        }
+        let mut body = String::new();
+        let mut segments = Vec::new();
+        let mut start = 0;
+        for (text, before_tool) in parts {
+            let text = text.trim_end_matches(['\r', '\n']);
+            if body.len() + text.len() + 2 + answer.len() > process::MAX_REPLY {
+                return sink.replace(answer);
+            }
+            let end = start + text.encode_utf16().count();
+            segments.push(ReplySegment {
+                start,
+                end,
+                order: before_tool + segments.len(),
+                kind: ReplyKind::Progress,
+            });
+            body.push_str(text);
+            body.push_str("\n\n");
+            start = end + 2;
+        }
+        if answer.starts_with(&body) || answer.trim() == body.trim() {
+            return sink.replace(answer);
+        }
+        segments.push(ReplySegment {
+            start,
+            end: start + answer.encode_utf16().count(),
+            order: sink.tool_count() + segments.len(),
+            kind: ReplyKind::Final,
+        });
+        body.push_str(answer);
+        sink.replace(&body)?;
+        sink.reply_segments(segments)
     }
 }
 
@@ -476,6 +632,7 @@ pub fn claude(
     let mut session = record.session_id.clone();
     let mut held_deadline = None;
     let mut held_result: Option<Value> = None;
+    let mut progress = ToolProgress::default();
     let mut last_context = None;
     let mut saw_output = false;
     let mut model = record.request.model.clone();
@@ -556,7 +713,9 @@ pub fn claude(
                 .flatten()
             {
                 match part["type"].as_str() {
+                    Some("text") if message["type"] == "assistant" => progress.text(part),
                     Some("tool_use") => {
+                        progress.before_tool(sink);
                         let id = part["id"].as_str().unwrap_or("");
                         let name = part["name"].as_str().unwrap_or("Tool");
                         sink.bind_picture_call(id, name, &part["input"])?;
@@ -581,7 +740,7 @@ pub fn claude(
                             "NotebookEdit" => part["input"]["notebook_path"].as_str(),
                             _ => None,
                         };
-                        sink.tool_paths(id, name, "running", detail, path.into_iter())?;
+                        sink.tool_paths(id, name, "running", detail, path.into_iter(), None)?;
                     }
                     Some("tool_result") => {
                         let id = part["tool_use_id"].as_str().unwrap_or("");
@@ -665,7 +824,7 @@ pub fn claude(
                     sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
                 }
                 if let Some(text) = message["result"].as_str().filter(|text| !text.is_empty()) {
-                    sink.replace(text)?;
+                    progress.finish(sink, text)?;
                 }
                 if let Some(id) = message["session_id"].as_str() {
                     sink.session(id)?;
@@ -886,6 +1045,7 @@ pub fn acp(
     }
     let mut children = vec![];
     let mut first = None;
+    let mut progress = ToolProgress::default();
     let mut background = crate::background_wait::Drain::default();
     loop {
         let Some(event) = background.next(wire, sink, None)? else {
@@ -942,6 +1102,7 @@ pub fn acp(
                     sink.usage(crate::usage::antigravity(&result, model))?;
                 }
                 if !background.hold(wire) {
+                    progress.finish_stream(sink)?;
                     if copilot
                         && instructions_due
                         && !standing.is_empty()
@@ -963,6 +1124,9 @@ pub fn acp(
                 update["sessionUpdate"].as_str(),
                 Some("tool_call" | "tool_call_update")
             ) {
+                if update["sessionUpdate"] == "tool_call" {
+                    progress.before_tool(sink);
+                }
                 if record.request.harness == crate::Harness::Antigravity {
                     let previous = children.clone();
                     crate::native_children::antigravity(&mut children, update);
@@ -975,19 +1139,17 @@ pub fn acp(
                     Some("failed") => "failed",
                     _ => "running",
                 };
-                if update["kind"] == "edit" {
-                    sink.files.add(
-                        update["toolCallId"].as_str().unwrap_or(""),
-                        update["locations"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|l| l["path"].as_str()),
-                    );
-                }
                 let call = update["toolCallId"].as_str().unwrap_or("");
                 let title = update["title"].as_str().unwrap_or("");
                 let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
+                let locations = update["locations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|location| location["path"].as_str());
+                if update["kind"] == "edit" {
+                    sink.files.add(call, locations.clone());
+                }
                 sink.bind_picture_call(call, tool, &update["rawInput"])?;
                 sink.bind_picture_result(call, &update["rawOutput"])?;
                 if record.request.harness == crate::Harness::Antigravity
@@ -996,13 +1158,40 @@ pub fn acp(
                 {
                     completion.record(sink, title)?;
                 } else {
-                    sink.tool(call, title, status)?;
+                    // Antigravity gives reads and edits the same "File …"
+                    // title. Keep the structured operation and locations even
+                    // when the final notification only contains the status.
+                    let name = match update["kind"].as_str() {
+                        Some("read") => "read",
+                        Some("edit") => "edit",
+                        Some("execute") => "command",
+                        _ => title,
+                    };
+                    let detail = match update["kind"].as_str() {
+                        Some("read" | "edit") => locations
+                            .clone()
+                            .next()
+                            .or_else(|| update["rawInput"]["Path"].as_str()),
+                        Some("execute") => update["rawInput"]["CommandLine"]
+                            .as_str()
+                            .or_else(|| update["rawInput"]["command"].as_str()),
+                        _ => None,
+                    };
+                    sink.tool_paths(
+                        call,
+                        name,
+                        status,
+                        detail,
+                        locations,
+                        update["durationMs"].as_u64(),
+                    )?;
                 }
             }
             if update["sessionUpdate"] == "agent_message_chunk"
                 && update["content"]["type"] == "text"
             {
                 sink.finish_thought()?;
+                progress.text(&update["content"]);
                 sink.append(update["content"]["text"].as_str().unwrap_or_default())?;
             } else if update["sessionUpdate"] == "agent_thought_chunk" {
                 sink.thought(update["content"]["text"].as_str().unwrap_or_default())?;
@@ -1054,6 +1243,7 @@ pub fn pi(
     wire.set_cancel(json!({"id":"stop","type":"abort"}));
     let mut last_error = None;
     let mut usage = crate::usage::PiUsage::default();
+    let mut progress = ToolProgress::default();
     loop {
         let event = wire.next(None)?;
         match event["type"].as_str() {
@@ -1087,6 +1277,9 @@ pub fn pi(
                     ) =>
             {
                 sink.context_usage(event["message"]["usage"]["totalTokens"].as_u64(), None)?;
+                for block in event["message"]["content"].as_array().into_iter().flatten() {
+                    progress.text(block);
+                }
                 usage.observe(&event["message"])
             }
             Some("message_end")
@@ -1120,7 +1313,7 @@ pub fn pi(
                             .collect::<Vec<_>>()
                             .join("\n");
                         if !text.is_empty() {
-                            sink.replace(&text)?;
+                            progress.finish(sink, &text)?;
                         }
                     }
                 }
@@ -1144,6 +1337,9 @@ pub fn pi(
                 sink.bind_picture_call(id, name, &event["args"])?;
                 sink.bind_picture_result(id, &event["result"])?;
                 let starting = event["type"] == "tool_execution_start";
+                if starting {
+                    progress.before_tool(sink);
+                }
                 if starting && matches!(name, "write" | "edit") {
                     sink.files
                         .add(id, event["args"]["path"].as_str().into_iter());
@@ -1169,6 +1365,7 @@ pub fn pi(
                     },
                     detail,
                     path.into_iter(),
+                    None,
                 )?;
             }
             Some("extension_ui_request") if wire.interaction(&event)? => {}

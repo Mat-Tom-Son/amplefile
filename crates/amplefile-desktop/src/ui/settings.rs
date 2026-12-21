@@ -6,26 +6,40 @@ use gpui::{
 use std::rc::Rc;
 
 /// .settings-window, .settings-tabs, .settings-content and .settings-page-title.
-pub struct SettingsPane;
+pub struct SettingsPane {
+    pub compact: bool,
+    pub content_width: Pixels,
+}
 
 impl SettingsPane {
-    pub fn is_narrow(viewport: Pixels) -> bool {
-        Self::width(viewport) < SETTINGS_NARROW_WIDTH
-    }
-
-    fn width(viewport: Pixels) -> Pixels {
-        (viewport - DIALOG_VIEWPORT_INSET).min(SETTINGS_WIDTH)
-    }
-
-    pub fn content_width(viewport: Pixels) -> Pixels {
-        Self::width(viewport)
+    pub fn layout(viewport: gpui::Size<Pixels>, metrics: Metrics, pages: usize) -> Self {
+        let width = (viewport.width - DIALOG_VIEWPORT_INSET).min(SETTINGS_WIDTH);
+        let height = (viewport.height - DIALOG_VIEWPORT_INSET).min(SETTINGS_HEIGHT);
+        // Include the Settings heading, rail insets and inter-tab gaps. Use
+        // one horizontal row when a vertical list would hide destinations.
+        let heading = metrics.line(Text::Caption) + SPACE_6 * 2.;
+        let rail = SPACE_10
+            + SPACE_12
+            + heading
+            + Self::tab_height(metrics) * pages as f32
+            + SPACE_1 * pages.saturating_sub(1) as f32;
+        let compact = width < SETTINGS_NARROW_WIDTH || height < rail;
+        let content_width = width
             - SPACE_24 * 2.
             - SPACE_10
-            - if Self::is_narrow(viewport) {
+            - if compact {
                 Pixels::ZERO
             } else {
                 SETTINGS_RAIL_WIDTH
-            }
+            };
+        Self {
+            compact,
+            content_width,
+        }
+    }
+
+    fn tab_height(metrics: Metrics) -> Pixels {
+        metrics.nav_row().max(SPACE_28)
     }
 
     pub fn automation_rail_width(content_width: Pixels) -> Pixels {
@@ -55,7 +69,10 @@ impl SettingsPane {
         if narrow {
             row()
                 .h(SETTINGS_HEADER_HEIGHT)
+                .rounded_tl(RADIUS_DIALOG)
+                .rounded_tr(RADIUS_DIALOG)
                 .px(SPACE_10)
+                .gap(SPACE_8)
                 .flex_shrink_0()
                 .border_b(BORDER)
                 .border_color(ui.palette.card_border)
@@ -66,6 +83,8 @@ impl SettingsPane {
             column()
                 .w(SETTINGS_RAIL_WIDTH)
                 .h_full()
+                .rounded_tl(RADIUS_DIALOG)
+                .rounded_bl(RADIUS_DIALOG)
                 .p(SPACE_10)
                 .pb(SPACE_12)
                 .flex_shrink_0()
@@ -110,23 +129,39 @@ impl SettingsPane {
         selected: bool,
         narrow: bool,
     ) -> Stateful<Div> {
+        // Keep every destination on screen in the horizontal layout. The
+        // heading below names the current page and each icon has its own
+        // accessible label and tooltip. Resizing must not reorder tabs.
         let tab = row()
             .id(id)
-            .flex_shrink_0()
-            .when(!narrow, |tab| tab.w_full())
-            .h(ui.metrics.nav_row())
+            .map(|tab| {
+                if narrow {
+                    tab.flex_1().min_w(SPACE_20 + SPACE_16).justify_center()
+                } else {
+                    tab.w_full().flex_shrink_0()
+                }
+            })
+            .h(Self::tab_height(ui.metrics))
             .px(SPACE_8)
             .gap(SPACE_8)
             .rounded(RADIUS_CONTROL)
             .text_color(ui.palette.text)
             .child(
                 row()
-                    .size(ICON_GUTTER)
+                    .size(if narrow { SPACE_20 } else { ICON_GUTTER })
                     .flex_shrink_0()
                     .justify_center()
-                    .child(icons::glyph(glyph, ICON).text_color(ui.palette.link)),
+                    .child(
+                        icons::glyph(glyph, if narrow { SPACE_18 } else { ICON }).text_color(
+                            if narrow && !selected {
+                                ui.palette.muted
+                            } else {
+                                ui.palette.link
+                            },
+                        ),
+                    ),
             )
-            .child(ui.ellipsis(label, Text::Settings));
+            .when(!narrow, |tab| tab.child(ui.ellipsis(label, Text::Settings)));
         feedback(
             tab,
             ui,
@@ -557,9 +592,13 @@ impl Select {
         value: impl Into<SharedString>,
         detail: Option<SharedString>,
     ) -> Div {
+        // The kit wraps children in an intrinsic-width label. Honor the
+        // width supplied by the selector before shaping long model names,
+        // and reserve the arrow's space outside the two text runs.
         row()
-            .flex_1()
+            .flex_auto()
             .min_w_0()
+            .overflow_hidden()
             .gap(SPACE_8)
             .child(
                 row()
@@ -569,6 +608,7 @@ impl Select {
                     .child(ui.ellipsis(value, Text::Settings))
                     .children(detail.map(|detail| {
                         ui.ellipsis(detail, Text::Caption)
+                            .max_w(gpui::relative(0.45))
                             .text_color(ui.palette.muted)
                             .flex_shrink_0()
                     })),
@@ -736,5 +776,37 @@ impl NumberField {
                             )),
                     )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::AppearancePreview;
+    use gpui::{px, size};
+
+    #[test]
+    fn settings_keep_all_pages_reachable_and_drop_secondary_preview_details_first() {
+        let large = Metrics {
+            text_scale: TextScale::Large,
+            density: Density::Spacious,
+        };
+        for pages in [10, 11] {
+            let short = SettingsPane::layout(size(px(1024.), px(420.)), large, pages);
+            let narrow = SettingsPane::layout(size(px(740.), px(720.)), large, pages);
+            let wide = SettingsPane::layout(size(px(1024.), px(720.)), large, pages);
+            assert!(short.compact && narrow.compact && !wide.compact);
+            assert_eq!(
+                short.content_width,
+                wide.content_width + SETTINGS_RAIL_WIDTH
+            );
+            assert!(AppearancePreview::shows_modified(wide.content_width));
+            let split = SettingsPane::layout(
+                size(SETTINGS_NARROW_WIDTH + DIALOG_VIEWPORT_INSET, px(720.)),
+                large,
+                pages,
+            );
+            assert!(!split.compact && !AppearancePreview::shows_modified(split.content_width));
+        }
     }
 }

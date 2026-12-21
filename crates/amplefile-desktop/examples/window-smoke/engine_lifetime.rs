@@ -391,8 +391,9 @@ pub fn scenario(binary: &Path, root: &Path) -> Result<()> {
         .filter(|row| row["scope"] == "run" && row["runId"] == run_id)
         .collect();
     assert_eq!(matching.len(), 2, "{journal}");
-    assert_eq!(matching[0]["outcome"], "accepted");
-    assert_eq!(matching[1]["outcome"], "succeeded");
+    // The management projection returns the latest receipt first.
+    assert_eq!(matching[0]["outcome"], "succeeded");
+    assert_eq!(matching[1]["outcome"], "accepted");
     let fourth = owner(&state, &root.join("owner-fourth"))?;
     drop(fourth);
     thread::sleep(Duration::from_millis(400));
@@ -426,7 +427,7 @@ pub fn scenario(binary: &Path, root: &Path) -> Result<()> {
     fs::write(gate, b"ready")?;
     recover_storage(binary, &root, &state, &folder, &reference.id)?;
     race_reopen(binary, &root, &state)?;
-    let result = json!({"recoveredStorageWithoutReattachment":{"requestState":"done","terminalRecords":1,"assistantMessages":1},"schedulerPausedWhileDetachedAndResumed":true,"reopenRacingRetirement":5,"twoOwners":true,"reattachedDuringJob":true,"jobExitCode":0,"jobHistory":"captured","parentAndContinuation":turns.len(),"automationOutcome":matching[1]["outcome"],"standaloneQuit":true,"explicitQuitDuringWorker":"stopped","sessionRemovedAtEveryExit":true});
+    let result = json!({"recoveredStorageWithoutReattachment":{"requestState":"done","terminalRecords":1,"assistantMessages":1},"schedulerPausedWhileDetachedAndResumed":true,"reopenRacingRetirement":5,"twoOwners":true,"reattachedDuringJob":true,"jobExitCode":0,"jobHistory":"captured","parentAndContinuation":turns.len(),"automationOutcome":matching[0]["outcome"],"standaloneQuit":true,"explicitQuitDuringWorker":"stopped","sessionRemovedAtEveryExit":true});
     fs::write(
         root.join("engine-lifetime.json"),
         serde_json::to_vec_pretty(&result)?,

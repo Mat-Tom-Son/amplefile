@@ -59,14 +59,8 @@ impl FileManager {
             )
         })
         .child(
-            Description::new("agent-chat-title", Role::Heading, title.clone()).wrap(
-                ChatHeader::title(ui, title.clone())
-                    .id("agent-title")
-                    .flex_1()
-                    .when(!history, |label| {
-                        label.tooltip(move |_w, cx| crate::controls::tooltip(title.clone(), cx))
-                    }),
-            ),
+            Description::new("agent-chat-title", Role::Heading, title.clone())
+                .wrap(ChatHeader::title(ui, title).flex_1()),
         )
         .when(!history, |pane| {
             pane.child(
@@ -117,7 +111,14 @@ impl FileManager {
             .track_focus(&self.focus)
             .key_context("AgentPopover")
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
-                if event.keystroke.key == "escape" && !this.agent_escape_in_composer(w, cx) {
+                if event.keystroke.key == "escape"
+                    && !this
+                        .chat
+                        .form
+                        .as_ref()
+                        .is_some_and(|form| form.composing(w, cx))
+                    && !this.agent_escape_in_composer(w, cx)
+                {
                     if this.chat.agent_history.as_ref().is_some_and(|h| h.open) {
                         this.agent_history_escape(w, cx);
                     } else if this.selected_child().is_some() {

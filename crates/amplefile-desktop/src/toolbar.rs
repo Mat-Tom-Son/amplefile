@@ -5,7 +5,7 @@ use crate::semantics::Description;
 use crate::views::{BLUE, icon, row, styled_glyph};
 use accesskit::Role;
 use amplefile_desktop::ui::{Field, IconButton, IconButtonSize, Palette, ToolGroup, Ui, tokens::*};
-use gpui::{Div, FontWeight, Pixels, div, relative};
+use gpui::{Div, FontWeight, div, relative};
 use gpui_component::tooltip::Tooltip;
 
 impl FileManager {
@@ -148,13 +148,18 @@ impl FileManager {
 
     pub(super) fn toolbar(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let ui = crate::appearance::ui();
+        let center = self.contents_width(w);
+        let compact = center <= FILE_PANE_MIN_WIDTH;
+        let search_open = self.search.toolbar_focus.contains_focused(w, cx)
+            || !self.search.input.read(cx).value().is_empty();
+        let title_visible = !compact && (!search_open || center > NARROW_TOOLBAR_WIDTH);
         let toolbar = row()
             .w_full()
             .h(TOOLBAR_HEIGHT)
             .flex_shrink_0()
-            .gap(SPACE_10)
-            .pl(SPACE_12)
-            .pr(SPACE_14)
+            .gap(if compact { SPACE_6 } else { SPACE_10 })
+            .pl(if compact { SPACE_8 } else { SPACE_12 })
+            .pr(if compact { SPACE_8 } else { SPACE_14 })
             .child(self.toolbar_navigation(ui, cx));
         let title = self.nav.place_name();
         let title_glyph = if self.nav.special.is_some() {
@@ -185,20 +190,22 @@ impl FileManager {
             .into_any_element()
         };
         let toolbar = toolbar
-            .child(
-                Description::new("toolbar-title", Role::Heading, title.clone()).wrap(
-                    row()
-                        .ml(TOOLBAR_TITLE_OFFSET)
-                        .max_w(relative(0.42))
-                        .min_w_0()
-                        .gap(SPACE_8)
-                        .child(title_glyph)
-                        .child(
-                            ui.ellipsis(title, Text::Title)
-                                .font_weight(FontWeight::SEMIBOLD),
-                        ),
-                ),
-            )
+            .when(title_visible, |toolbar| {
+                toolbar.child(
+                    Description::new("toolbar-title", Role::Heading, title.clone()).wrap(
+                        row()
+                            .ml(TOOLBAR_TITLE_OFFSET)
+                            .max_w(relative(0.42))
+                            .min_w_0()
+                            .gap(SPACE_8)
+                            .child(title_glyph)
+                            .child(
+                                ui.ellipsis(title, Text::Title)
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            ),
+                    ),
+                )
+            })
             .child(div().flex_1().min_w_0());
         if self.nav.special.is_some() {
             return toolbar
@@ -207,16 +214,8 @@ impl FileManager {
         }
         let view = cx.weak_entity();
         let focus = self.focus.clone();
-        let panes = self.side_width(w)
-            + if self.inspector.visible {
-                self.panel_width(w)
-            } else {
-                0.
-            };
-        let center = w.viewport_size().width - Pixels::from(panes);
-        let show_view_switch = !self.search.has_query
-            && (center > NARROW_TOOLBAR_WIDTH
-                || !self.search.toolbar_focus.contains_focused(w, cx));
+        let show_view_switch =
+            !self.search.has_query && (center > NARROW_TOOLBAR_WIDTH || !search_open);
         toolbar
             .when(show_view_switch, |toolbar| {
                 toolbar.child(
@@ -235,14 +234,8 @@ impl FileManager {
                                     IconButton::new(ui, label, label, glyph)
                                         .selected(selected)
                                         .build(),
-                                    cx.listener(move |this, _, _, cx| {
-                                        if this.browser.mode != mode {
-                                            this.settle_file_contents();
-                                        }
-                                        this.browser.mode = mode;
-                                        this.save_view(cx);
-                                        this.browser.scroll = Default::default();
-                                        cx.notify();
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.change_file_view(mode, window, cx);
                                     }),
                                 )
                         }),

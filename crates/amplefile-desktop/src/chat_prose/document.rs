@@ -21,10 +21,10 @@ pub(super) struct Block {
     pub(super) text: String,
     pub(super) spans: Vec<(Range<usize>, Mark)>,
     pub(super) marker: Option<String>,
-    pub(super) depth: usize,
+    pub(super) list: usize,
     pub(super) heading: u8,
     pub(super) header_cell: bool,
-    pub(super) follows_cell: bool,
+    pub(super) column: Option<usize>,
     pub(super) literal_code: bool,
 }
 impl Block {
@@ -138,10 +138,8 @@ impl Mark {
 pub(super) struct Document {
     pub(super) blocks: Vec<Block>,
     pub(super) sections: Vec<Section>,
-}
-pub(super) struct Column {
-    pub(super) align: markdown::mdast::AlignKind,
-    pub(super) longest_word: usize,
+    // List ids start at one. Zero denotes the document's unindented text.
+    pub(super) list_parents: Vec<usize>,
 }
 pub(super) enum Section {
     Paragraph(usize),
@@ -152,7 +150,7 @@ pub(super) enum Section {
     },
     Table {
         rows: Vec<Range<usize>>,
-        columns: Vec<Column>,
+        columns: Vec<markdown::mdast::AlignKind>,
     },
     Quote(Vec<Section>),
     Rule,
@@ -167,7 +165,7 @@ impl Document {
     fn children(
         &mut self,
         nodes: &[Node],
-        depth: usize,
+        list_id: usize,
         marker: Option<String>,
         refs: &References,
         theme: Option<&HighlightTheme>,
@@ -179,7 +177,7 @@ impl Document {
             match node {
                 Node::Paragraph(_) | Node::Heading(_) => {
                     let mut block = Block {
-                        depth,
+                        list: list_id,
                         marker: first,
                         heading: if let Node::Heading(h) = node {
                             h.depth
@@ -195,7 +193,7 @@ impl Document {
                             if !block.text.is_empty() {
                                 sections.push(Section::Paragraph(self.push(block)));
                                 block = Block {
-                                    depth,
+                                    list: list_id,
                                     ..Default::default()
                                 };
                             }
@@ -209,20 +207,22 @@ impl Document {
                     }
                 }
                 Node::List(list) => {
+                    self.list_parents.push(list_id);
+                    let child_id = self.list_parents.len();
                     for (i, node) in list.children.iter().enumerate() {
                         if let Node::ListItem(item) = node {
                             let label = if let Some(checked) = item.checked {
                                 if checked { "☑".into() } else { "☐".into() }
                             } else if list.ordered {
                                 format!("{}.", list.start.unwrap_or(1) as usize + i)
-                            } else if depth == 0 {
+                            } else if list_id == 0 {
                                 "•".into()
                             } else {
                                 "◦".into()
                             };
                             sections.extend(self.children(
                                 &item.children,
-                                depth + 1,
+                                child_id,
                                 Some(label),
                                 refs,
                                 theme,
@@ -232,7 +232,7 @@ impl Document {
                 }
                 Node::Blockquote(q) => sections.push(Section::Quote(self.children(
                     &q.children,
-                    depth,
+                    list_id,
                     first,
                     refs,
                     theme,
@@ -240,20 +240,13 @@ impl Document {
                 Node::ThematicBreak(_) => sections.push(Section::Rule),
                 Node::Table(table) => {
                     let mut rows = vec![];
-                    let mut columns: Vec<_> = table
-                        .align
-                        .iter()
-                        .map(|&align| Column {
-                            align,
-                            longest_word: 0,
-                        })
-                        .collect();
+                    let columns = table.align.clone();
                     for (i, row) in table.children.iter().enumerate() {
                         let start = self.blocks.len();
-                        for (col, column) in columns.iter_mut().enumerate() {
+                        for col in 0..columns.len() {
                             let mut cell = Block {
                                 header_cell: i == 0,
-                                follows_cell: col > 0,
+                                column: Some(col),
                                 ..Default::default()
                             };
                             if let Some(children) = row
@@ -265,13 +258,6 @@ impl Document {
                                     cell.inline(child, Mark::default(), refs);
                                 }
                             }
-                            let longest = cell
-                                .text
-                                .split_whitespace()
-                                .map(|word| word.chars().count())
-                                .max()
-                                .unwrap_or(0);
-                            column.longest_word = column.longest_word.max(longest);
                             self.push(cell);
                         }
                         rows.push(start..self.blocks.len());
@@ -282,7 +268,7 @@ impl Document {
                     let mut block = Block {
                         text: code.value.clone(),
                         literal_code: true,
-                        depth,
+                        list: list_id,
                         ..Default::default()
                     };
                     let mut end = 0;
@@ -323,7 +309,7 @@ impl Document {
                 }
                 Node::FootnoteDefinition(f) => sections.extend(self.children(
                     &f.children,
-                    depth,
+                    list_id,
                     Some(format!("[{}]", f.identifier)),
                     refs,
                     theme,

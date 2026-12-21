@@ -16,6 +16,8 @@ use std::{
 pub mod appimage;
 #[cfg(target_os = "linux")]
 pub mod installed_update;
+#[cfg(target_os = "macos")]
+pub mod open_with;
 #[cfg(target_os = "linux")]
 pub mod portal_file;
 #[cfg(target_os = "linux")]

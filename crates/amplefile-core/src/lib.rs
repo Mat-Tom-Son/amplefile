@@ -7,7 +7,11 @@ mod error;
 pub use error::{CoreError, CoreResult};
 mod folder;
 pub use error::FolderSelectionError;
+#[cfg(all(target_os = "macos", feature = "document-reader"))]
+mod helper_memory;
 mod history;
+#[cfg(all(target_os = "macos", feature = "document-reader"))]
+pub use helper_memory::watch_helper_memory;
 mod journal_rotation;
 pub use journal_rotation::{JournalRotation, rotate_journal};
 mod portable;
@@ -17,8 +21,9 @@ mod size;
 pub use amplefile_sync::RecoverPoison;
 
 pub use chats::{
-    ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
-    append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
+    ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_agent_title,
+    append_automatic_title, append_chat_message_pinned, chat_summary, list_chats, read_chat,
+    valid_chat_id,
 };
 pub use folder::{
     EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path,

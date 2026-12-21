@@ -1,6 +1,4 @@
 use super::*;
-use crate::appearance::rgb;
-use crate::appearance::theme::Color;
 use crate::controls::Button;
 use amplefile_desktop::ui::{icons, tokens};
 use gpui::{Div, div};
@@ -13,7 +11,19 @@ pub struct Draft {
 pub struct References {
     pub items: Vec<String>,
     pub checking: usize,
+    pub drop_error: Option<String>,
 }
+impl References {
+    fn begin_drop(&mut self) {
+        // A retry replaces the old warning. Concurrent drops belong to
+        // the same batch, so a success cannot hide a sibling's failure.
+        if self.checking == 0 {
+            self.drop_error = None;
+        }
+        self.checking += 1;
+    }
+}
+
 impl FileManager {
     pub(super) fn drop_worker_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some(folder) = self.nav.folder.clone().filter(|_| !self.agent) else {
@@ -21,7 +31,7 @@ impl FileManager {
         };
         let state = self.state.clone();
         let generation = self.chat.generation;
-        self.chat.refs.checking += 1;
+        self.chat.refs.begin_drop();
         self.invalidate_composer_hint(cx);
         let folder_id = folder.id.clone();
         let job = cx.background_executor().spawn(async move {
@@ -66,7 +76,7 @@ impl FileManager {
                             }
                         }
                     }
-                    Err(e) => this.chat.error = Some(e.to_string()),
+                    Err(e) => this.chat.refs.drop_error = Some(e.to_string()),
                 }
                 this.schedule_draft_write(cx);
                 cx.notify();
@@ -112,16 +122,19 @@ impl FileManager {
             .map(|(p, k)| (p.as_str(), *k == amplefile_core::EntryKind::Folder))
             .or_else(|| {
                 let path = self.explicit_references().next()?;
-                let folder = self.nav.folder.as_ref().is_some_and(|root| {
-                    self.browser
-                        .entries
-                        .index(&root.root.join(path))
-                        .and_then(|index| self.browser.entries.get(index))
-                        .is_some_and(|entry| entry.kind == amplefile_core::EntryKind::Folder)
-                });
+                let folder = self.reference_is_folder(path);
                 Some((path.as_str(), folder))
             });
         (selected.len() + self.explicit_references().count(), first)
+    }
+    fn reference_is_folder(&self, path: &str) -> bool {
+        self.nav.folder.as_ref().is_some_and(|root| {
+            self.browser
+                .entries
+                .index(&root.root.join(path))
+                .and_then(|index| self.browser.entries.get(index))
+                .is_some_and(|entry| entry.kind == amplefile_core::EntryKind::Folder)
+        })
     }
     pub(super) fn remove_info_reference(&mut self, path: &str, cx: &mut Context<Self>) {
         if let Some(folder) = &self.nav.folder {
@@ -136,87 +149,77 @@ impl FileManager {
         cx.notify();
     }
     pub fn reference_chips(&self, cx: &Context<Self>) -> Option<Div> {
-        let refs = &self.chat.refs;
-        if self.chat.tab != crate::chat::PanelTab::Chat && !self.agent {
-            let (count, first) = self.reference_summary();
-            if let Some((path, folder)) = first {
-                let target = path.to_owned();
-                let name = places::folder_name(Path::new(path));
-                let chip =
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(tokens::SPACE_5)
-                        .rounded(tokens::RADIUS_COMPACT)
-                        .px(tokens::SPACE_5)
-                        .bg(rgb(Color::Button))
-                        .child(crate::views::glyph(folder, false, 14.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .child(name.clone()),
-                        )
-                        .child(
-                            Button::new("info-reference")
-                                .ghost()
-                                .compact()
-                                .child(icons::glyph("close", tokens::SPACE_12))
-                                .tooltip(format!("Remove {name}"))
-                                .accessible_as(accesskit::Role::Button, format!("Remove {name}"))
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    v.remove_info_reference(&target, cx)
-                                })),
-                        );
-                return Some(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(tokens::SPACE_5)
-                        .child(chip)
-                        .when(count > 1, |v| {
-                            v.child(crate::semantics::text(
-                                "additional-references",
-                                format!("+{}", count - 1),
-                                crate::views::caption(format!("+{}", count - 1)).flex_shrink_0(),
-                            ))
-                        }),
-                );
-            }
-        }
-        if refs.items.is_empty() {
-            return None;
-        }
         use crate::semantics::Description;
         use accesskit::Role;
-        let mut chips = div().w_full().flex().flex_wrap().gap(tokens::SPACE_3);
-        for (i, path) in refs.items.iter().enumerate() {
-            let target = path.clone();
-            let label = if path.contains("://") {
-                path.clone()
-            } else {
-                places::folder_name(Path::new(path))
-            };
-            chips = chips.child(
-                Description::new(("attachment", i), Role::ListItem, label.clone()).wrap(
-                    Button::new(("remove-reference", i))
-                        .accessible_as(Role::Button, format!("Remove {label}"))
-                        .compact()
-                        .label(label)
-                        .child(icons::glyph("close", tokens::SPACE_12))
-                        .tooltip(path.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.remove_chat_reference(&target, cx);
-                        })),
-                ),
-            );
+
+        let ui = crate::appearance::ui();
+        let selected = self.inspector_references();
+        let mut paths = self.explicit_references().peekable();
+        let has_explicit = paths.peek().is_some();
+        if selected.is_empty() && !has_explicit {
+            return None;
         }
+        let mut rail = div().w_full().min_w_0().flex_shrink_0().mb(tokens::SPACE_8);
+        // Only collapse the selection already visible in the file list.
+        // Files added directly to the draft need their own remove buttons.
+        if let Some((path, kind)) = selected.first() {
+            let summary = div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(tokens::SPACE_6)
+                .child(self.reference_chip(
+                    0,
+                    path,
+                    *kind == amplefile_core::EntryKind::Folder,
+                    true,
+                    cx,
+                ))
+                .when(selected.len() > 1, |summary| {
+                    let extra = selected.len() - 1;
+                    summary.child(crate::semantics::text(
+                        "additional-references",
+                        format!("{extra} more selected"),
+                        ui.metrics
+                            .text(div().flex_shrink_0(), tokens::Text::Compact)
+                            .text_color(ui.palette.muted)
+                            .child(format!("+{extra}")),
+                    ))
+                });
+            rail = rail.child(summary);
+            if !has_explicit {
+                return Some(rail);
+            }
+            rail = rail.flex().flex_col().gap(tokens::SPACE_4);
+        }
+        // Keep the input, Send and model controls reachable even with many
+        // attachments. The list scrolls independently of the conversation.
+        let chips = div()
+            .id("reference-list")
+            .w_full()
+            .min_w_0()
+            .max_h(
+                ui.metrics
+                    .attachment_rows(if selected.is_empty() { 3 } else { 2 }),
+            )
+            .overflow_y_scroll()
+            .flex()
+            .flex_wrap()
+            .gap(tokens::SPACE_4)
+            .children(paths.enumerate().map(|(i, path)| {
+                Description::new(("attachment", i), Role::ListItem, path.clone()).wrap(
+                    self.reference_chip(
+                        i + 1,
+                        path,
+                        !self.agent && self.reference_is_folder(path),
+                        false,
+                        cx,
+                    ),
+                )
+            }));
         Some(
-            div().bg(rgb(Color::Panel)).child(
+            rail.child(
                 Description::new(
                     "attached-references",
                     Role::List,
@@ -229,6 +232,64 @@ impl FileManager {
                 .wrap(chips),
             ),
         )
+    }
+
+    fn reference_chip(
+        &self,
+        i: usize,
+        path: &str,
+        folder: bool,
+        contextual: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let ui = crate::appearance::ui();
+        let target = path.to_owned();
+        let hint = gpui::SharedString::from(target.clone());
+        let name = if path.contains("://") {
+            target.clone()
+        } else {
+            places::folder_name(Path::new(path))
+        };
+        let label = format!("Remove {name}");
+        let id: gpui::ElementId = if contextual {
+            "info-reference".into()
+        } else {
+            ("remove-reference", i).into()
+        };
+        div()
+            .id(("reference-chip", i))
+            .flex()
+            .items_center()
+            .min_w_0()
+            .max_w_full()
+            .h(ui.metrics.attachment_row())
+            .pl(tokens::SPACE_7)
+            .pr(tokens::SPACE_1)
+            .gap(tokens::SPACE_4)
+            .rounded(tokens::RADIUS_COMPACT)
+            .bg(ui.palette.capsule)
+            .tooltip(move |_, cx| crate::controls::tooltip(hint.clone(), cx))
+            .child(crate::views::glyph(folder, false, 16.))
+            .child(ui.file_label(name, tokens::Text::Caption, folder))
+            .child(
+                Button::new(id)
+                    .ghost()
+                    .compact()
+                    .size(tokens::SPACE_20 + tokens::SPACE_2)
+                    .flex_shrink_0()
+                    .p_0()
+                    .rounded(tokens::RADIUS_SMALL)
+                    .child(icons::glyph("close-12", tokens::SPACE_10).text_color(ui.palette.muted))
+                    .tooltip(label.clone())
+                    .accessible_as(accesskit::Role::Button, label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if contextual {
+                            this.remove_info_reference(&target, cx)
+                        } else {
+                            this.remove_chat_reference(&target, cx)
+                        }
+                    })),
+            )
     }
 }
 
@@ -269,46 +330,62 @@ impl FileManager {
         chips: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        let mut chips = chips.take(32).peekable();
-        chips.peek()?;
         use crate::semantics::Description;
         use accesskit::Role;
+        let mut chips = chips.peekable();
+        chips.peek()?;
+        let ui = crate::appearance::ui();
+        let list = div()
+            .flex()
+            .flex_wrap()
+            .w_full()
+            .min_w_0()
+            .justify_end()
+            .gap(tokens::SPACE_5)
+            .mb(tokens::SPACE_6)
+            .children(chips.enumerate().map(|(index, (kind, path, name))| {
+                let target = path.to_owned();
+                let hint = target.clone();
+                let folder = kind == "folder";
+                let id = ("sent-attachment", index);
+                let chip = crate::views::row()
+                    .id(id)
+                    .min_w_0()
+                    .max_w_full()
+                    .h(ui.metrics.attachment_row() + tokens::SPACE_4)
+                    .px(tokens::SPACE_8)
+                    .gap(tokens::SPACE_6)
+                    .rounded(tokens::RADIUS_COMPACT)
+                    .border(tokens::BORDER)
+                    .border_color(ui.palette.card_border)
+                    .bg(ui.palette.card)
+                    .tooltip(move |_, cx| crate::controls::tooltip(hint.clone(), cx))
+                    .child(crate::views::file_glyph(Path::new(name), folder, 16.).flex_shrink_0())
+                    .child(
+                        ui.file_label(name.to_owned(), tokens::Text::Compact, folder)
+                            .font_weight(gpui::FontWeight::MEDIUM),
+                    );
+                let chip = if self.agent {
+                    Description::new(id, Role::Label, name)
+                        .wrap(chip)
+                        .into_any_element()
+                } else {
+                    Description::new(id, Role::Button, name)
+                        .properties(|node| node.set_description("Show in Connected Folder"))
+                        .press(
+                            chip.hover(move |style| style.bg(ui.palette.hover)),
+                            cx.listener(move |v, _, w, cx| {
+                                v.reveal_sent_attachment(target.clone(), w, cx)
+                            }),
+                        )
+                        .inset_focus()
+                        .into_any_element()
+                };
+                Description::new(("sent-attachment-item", index), Role::ListItem, name).wrap(chip)
+            }));
         Some(
-            div().child(
-                Description::new("sent-attachments", Role::List, "Attached files").wrap(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .justify_end()
-                        .gap(tokens::SPACE_4)
-                        .mb(tokens::SPACE_4)
-                        .children(chips.enumerate().map(|(index, (kind, path, name))| {
-                            let target = path.to_owned();
-                            let chip = Button::new(("sent-attachment", index))
-                                .accessible_as(
-                                    if self.agent {
-                                        Role::Label
-                                    } else {
-                                        Role::Button
-                                    },
-                                    name.to_owned(),
-                                )
-                                .ghost()
-                                .compact()
-                                .tooltip(path.to_owned())
-                                .child(crate::views::glyph(kind == "folder", false, 14.))
-                                .child(div().truncate().child(name.to_owned()));
-                            let chip = if !self.agent {
-                                chip.on_click(cx.listener(move |v, _, w, cx| {
-                                    v.reveal_sent_attachment(target.clone(), w, cx)
-                                }))
-                            } else {
-                                chip
-                            };
-                            Description::new(("sent-attachment-item", index), Role::ListItem, name)
-                                .wrap(chip)
-                        })),
-                ),
+            div().w_full().min_w_0().child(
+                Description::new("sent-attachments", Role::List, "Attached files").wrap(list),
             ),
         )
     }
@@ -346,5 +423,26 @@ impl FileManager {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::References;
+
+    #[test]
+    fn retry_clears_only_the_previous_batch_of_file_drop_errors() {
+        let mut refs = References::default();
+        refs.begin_drop();
+        refs.begin_drop();
+        refs.checking -= 1;
+        refs.drop_error = Some("Outside the Connected Folder".into());
+        refs.begin_drop();
+        assert_eq!(refs.checking, 2);
+        assert!(refs.drop_error.is_some());
+        refs.checking -= 2;
+        refs.begin_drop();
+        assert_eq!(refs.checking, 1);
+        assert!(refs.drop_error.is_none());
     }
 }

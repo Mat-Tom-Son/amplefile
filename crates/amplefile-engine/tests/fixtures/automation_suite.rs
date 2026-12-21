@@ -220,6 +220,46 @@ pub(super) fn automation_suite() {
     ));
     assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
     fs::remove_file(one.join("unrecorded.txt")).unwrap();
+    let missing_id = "automation-missing01";
+    let mut missing = decl.clone();
+    missing["id"] = missing_id.into();
+    missing["steps"] = json!([
+        {"kind":"files","id":"pack","fromConnectedFolder":a.id,
+            "from":{"kind":"paths","paths":["meeting.txt","absent/notes.txt"]},
+            "toConnectedFolder":b.id,"to":"Inbox"},
+        {"kind":"agent","id":"announce","message":"The notes are ready."}
+    ]);
+    let pinned = amplefile_engine::Automations::declaration(missing.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        missing,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let missing_run = svc.run(Uuid::new_v4(), "cli", missing_id).unwrap();
+    let failed = settled(&svc, missing_run["runId"].as_str().unwrap());
+    assert_eq!(failed["outcome"], "failed");
+    let detail = failed["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("pack") && detail.contains("absent/notes.txt"),
+        "{detail}"
+    );
+    assert!(!detail.contains(one.to_str().unwrap()));
+    assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
+    let missing_receipts = svc.receipts(Some(missing_id)).unwrap();
+    for outcome in ["accepted", "failed"] {
+        let hop = missing_receipts
+            .iter()
+            .find(|r| r["hopId"] == "pack" && r["outcome"] == outcome)
+            .unwrap();
+        assert_eq!(hop["fromConnectedFolderId"], a.id);
+        assert_eq!(hop["toConnectedFolderId"], b.id);
+        assert!(hop.get("copiedPaths").is_none());
+    }
+    assert!(missing_receipts.iter().any(|r| r["hopId"] == "announce"
+        && r["outcome"] == "skipped"
+        && r["failedHopId"] == "pack"));
     let partial_id = "automation-partial01";
     let mut partial = decl.clone();
     partial["id"] = partial_id.into();
@@ -316,6 +356,17 @@ pub(super) fn automation_suite() {
         "waiting"
     );
     let receipts = svc.receipts(Some(waiting_id)).unwrap();
+    for outcome in ["accepted", "failed"] {
+        let hop = receipts
+            .iter()
+            .find(|r| r["hopId"] == "write" && r["outcome"] == outcome)
+            .unwrap();
+        assert_eq!(hop["connectedFolderId"], a.id);
+        if outcome == "failed" {
+            assert_eq!(hop["checkpointIds"].as_array().unwrap().len(), 2);
+            assert_eq!(hop["conversationId"], asking.request.chat_id);
+        }
+    }
     for step in ["deliver", "notify"] {
         let entries = receipts
             .iter()
@@ -391,6 +442,12 @@ pub(super) fn automation_suite() {
     assert_eq!(stopped["outcome"], "stopped");
     assert_eq!(stopped["stoppedHopTaskIds"], json!([active_task]));
     let receipts = svc.receipts(Some(id)).unwrap();
+    let cancelled = receipts
+        .iter()
+        .find(|r| r["runId"] == held && r["hopId"] == "write" && r["outcome"] == "stopped")
+        .unwrap();
+    assert_eq!(cancelled["connectedFolderId"], a.id);
+    assert_eq!(cancelled["checkpointIds"].as_array().unwrap().len(), 2);
     for step in ["deliver", "notify"] {
         let entries = receipts
             .iter()
@@ -733,7 +790,23 @@ pub(super) fn automation_suite() {
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
+    let terminal = settled(&svc, &claim);
+    assert_eq!(terminal["outcome"], "succeeded");
+    let occurrence =
+        svc.show("automation-onetime1").unwrap()["atOccurrence"]["occurrenceId"].clone();
+    assert!(occurrence.is_string());
+    assert_eq!(terminal["occurrenceId"], occurrence);
+    let check_completion = |service: &amplefile_engine::Automations| {
+        let rows = service.receipts(Some("automation-onetime1")).unwrap();
+        let completed = rows
+            .iter()
+            .filter(|r| r["scope"] == "automation" && r["outcome"] == "completed")
+            .collect::<Vec<_>>();
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0]["scheduledRunId"], claim);
+        assert_eq!(completed[0]["occurrenceId"], occurrence);
+    };
+    check_completion(&svc);
     assert_eq!(
         svc.run(Uuid::new_v4(), "cli", "automation-onetime1")
             .unwrap_err()
@@ -767,6 +840,32 @@ pub(super) fn automation_suite() {
     drop(svc);
     drop(e);
     let journal = state.join("automations/receipts.jsonl");
+    // Simulate losing only the lifecycle receipt. One restart repairs it,
+    // the next leaves it alone. Neither can execute the scheduled task.
+    let before_completion = fs::read_to_string(&journal)
+        .unwrap()
+        .lines()
+        .filter(|line| serde_json::from_str::<Value>(line).unwrap()["scheduledRunId"] != claim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&journal, format!("{before_completion}\n")).unwrap();
+    for _ in 0..2 {
+        let engine = Engine::open_with_programs(&state, paths.clone()).unwrap();
+        let service = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
+        service.tick().unwrap();
+        check_completion(&service);
+        assert_eq!(
+            service
+                .receipts(Some("automation-onetime1"))
+                .unwrap()
+                .iter()
+                .filter(|row| row["scope"] == "run" && row["outcome"] == "accepted")
+                .count(),
+            1
+        );
+        service.shutdown();
+        engine.shutdown();
+    }
     // Rewind to a crash just after the scheduled run's accepted receipt was
     // written, before the schedule claim and before the first hop.
     let journal_before_claim = fs::read_to_string(&journal)
@@ -811,6 +910,7 @@ pub(super) fn automation_suite() {
     assert!(recovered["atOccurrence"]["finishedAt"].is_string());
     s.tick().unwrap();
     let recovered_receipts = s.receipts(Some("automation-onetime1")).unwrap();
+    check_completion(&s);
     assert_eq!(
         recovered_receipts
             .iter()

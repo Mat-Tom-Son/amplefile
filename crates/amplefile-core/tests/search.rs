@@ -422,13 +422,20 @@ fn search_visibly_counts_a_filename_that_cannot_be_encoded() -> io::Result<()> {
     let state = fixture.path().join("state");
     fs::create_dir(&root)?;
     let folder = Registry::connect(&state, &root)?;
-    fs::write(root.join(OsStr::from_bytes(b"bad-\xff.txt")), "saffron")?;
+    // APFS itself refuses the name. On filesystems that store it, search
+    // must report one unreadable item alongside the valid match.
+    let stored = match fs::write(root.join(OsStr::from_bytes(b"bad-\xff.txt")), "saffron") {
+        Ok(()) => true,
+        #[cfg(target_os = "macos")]
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::ILSEQ.raw_os_error()) => false,
+        Err(e) => return Err(e),
+    };
     fs::write(root.join("note.txt"), "saffron")?;
     let page = search_files(&state, &folder, "saffron", &SearchOptions::default())?;
     assert_eq!(page.files.len(), 1);
-    assert_eq!(page.coverage.unreadable, 1);
-    assert!(!page.coverage.complete);
-    assert!(!page.coverage.names.unwrap().complete);
+    assert_eq!(page.coverage.unreadable, u64::from(stored));
+    assert_eq!(page.coverage.complete, !stored);
+    assert_eq!(page.coverage.names.unwrap().complete, !stored);
     Ok(())
 }
 
@@ -548,7 +555,8 @@ fn standard_search_continuation_retains_a_row_stopped_by_result_bytes() -> io::R
     let temp = tempdir()?;
     let state = temp.path().join("profile");
     let root = temp.path().join("ordinary");
-    let deep = root.join(format!("{0}/{0}/{0}/{0}/{0}/{0}/{0}/{0}", "a".repeat(95)));
+    // Leave room for the temporary directory and filename under Darwin's PATH_MAX.
+    let deep = root.join(format!("{0}/{0}/{0}/{0}/{0}/{0}/{0}/{0}", "a".repeat(78)));
     fs::create_dir_all(&deep)?;
     let prefix = "needle".repeat(35);
     for n in 0..600 {
@@ -578,5 +586,43 @@ fn standard_search_continuation_retains_a_row_stopped_by_result_bytes() -> io::R
             .map(|n| format!("{prefix}-{n:03}"))
             .collect::<Vec<_>>()
     );
+    Ok(())
+}
+
+#[test]
+fn a_wide_directory_resumes_in_order_across_pages_and_subfolders() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("folder");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let mut expected = Vec::new();
+    for i in (0..513).rev() {
+        let prefix = if i % 2 == 0 { "nested/" } else { "" };
+        let name = format!("{prefix}comet-{i:04}.txt");
+        let file = root.join(&name);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, "comet")?;
+        expected.push(name);
+    }
+    expected.sort();
+    let mut options = SearchOptions {
+        max_scanned_files: 101,
+        ..Default::default()
+    };
+    let mut names = Vec::new();
+    let mut files = Vec::new();
+    for _ in 0..10 {
+        let page = search_files(&state, &folder, "comet", &options)?;
+        names.extend(page.names.into_iter().map(|row| row.path));
+        files.extend(page.files.into_iter().map(|row| row.path));
+        options.cursor = page.next_cursor;
+        if options.cursor.is_none() {
+            break;
+        }
+    }
+    assert!(options.cursor.is_none());
+    assert_eq!(names, expected);
+    assert_eq!(files, expected);
     Ok(())
 }

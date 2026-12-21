@@ -13,7 +13,10 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct UpdateCards(HashMap<Harness, UpdateCard>);
+pub(crate) struct UpdateCards {
+    rows: HashMap<Harness, UpdateCard>,
+    expanded: bool,
+}
 
 struct UpdateCard {
     focus: gpui::FocusHandle,
@@ -279,23 +282,69 @@ pub(super) fn footer(
     let updates = cx.global::<Updates>();
     let ui = crate::appearance::ui();
     let mut providers = column();
+    // Several background offers can displace the places a person came to
+    // navigate. A disclosure groups idle offers only. Work and failures stay
+    // visible, including when an update was started in a different window.
+    let offers = updates
+        .rows
+        .iter()
+        .filter(|(harness, row)| {
+            updates.visible(*harness, row) && matches!(row, Update::Available(_))
+        })
+        .count();
+    let grouped = offers > 1;
+    if grouped {
+        let expanded = cards.expanded;
+        let label = format!("Updates ({offers})");
+        let control = UpdateRow::command(
+            ui,
+            "updates-disclosure",
+            label.clone(),
+            appearance::rgb(Color::ActiveSelection),
+            false,
+        )
+        .child(
+            icons::glyph(
+                if expanded { "chevron-down" } else { "chevron" },
+                tokens::CARET_ICON,
+            )
+            .text_color(ui.palette.muted),
+        );
+        providers = providers.child(
+            Description::new("updates-disclosure", Role::Button, label)
+                .properties(move |node| node.set_expanded(expanded))
+                .press(
+                    control,
+                    cx.listener(|view, _, _, cx| {
+                        let cards = &mut view.sidebar.updates;
+                        cards.expanded = !cards.expanded;
+                        cx.notify();
+                    }),
+                )
+                .inset_focus(),
+        );
+    }
     for harness in Harness::ALL {
         let update = updates.rows.iter().find_map(|(key, row)| {
             (*key == harness && updates.visible(harness, row)).then_some(row)
         });
         let Some(update) = update else {
             if let Some(slot) = cards
-                .0
+                .rows
                 .get_mut(&harness)
                 .and_then(|card| card.motion.departing(window))
             {
                 providers = providers.child(slot);
             } else {
-                cards.0.remove(&harness);
+                cards.rows.remove(&harness);
             }
             continue;
         };
-        let card = cards.0.entry(harness).or_insert_with(|| UpdateCard {
+        if grouped && !cards.expanded && matches!(update, Update::Available(_)) {
+            cards.rows.remove(&harness);
+            continue;
+        }
+        let card = cards.rows.entry(harness).or_insert_with(|| UpdateCard {
             focus: cx.focus_handle(),
             motion: Default::default(),
         });
@@ -320,14 +369,18 @@ pub(super) fn footer(
         let main = UpdateRow::command(
             ui,
             id,
-            label.clone(),
+            if grouped && matches!(update, Update::Available(_)) {
+                app.to_owned()
+            } else {
+                label.clone()
+            },
             appearance::rgb(Color::ActiveSelection),
             disabled,
         );
         let line = match update {
             Update::Available(version) => {
                 let version = version.clone();
-                let tooltip = format!("Version {version} is available.");
+                let tooltip = format!("Update {app} to {version}");
                 let main = main.tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
                 let description = Description::new(id, Role::Button, label);
                 let main = if disabled {

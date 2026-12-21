@@ -422,7 +422,17 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
     use std::os::unix::ffi::OsStrExt;
     let reserved = mkdir(&ordinary, ".pi");
     let unencodable = ordinary.join(std::ffi::OsStr::from_bytes(b"non-utf8-\xff"));
-    fs::create_dir(&unencodable)?;
+    match fs::create_dir(&unencodable) {
+        Ok(()) => assert_eq!(
+            Registry::connect(&state, &unencodable)
+                .unwrap_err()
+                .to_string(),
+            "Choose a content folder outside AmpleFile application data."
+        ),
+        #[cfg(target_os = "macos")]
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::ILSEQ.raw_os_error()) => {}
+        Err(e) => return Err(e),
+    }
     for (path, expected) in [
         (
             Path::new("/").to_path_buf(),
@@ -446,10 +456,6 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
         ),
         (
             reserved,
-            "Choose a content folder outside AmpleFile application data.",
-        ),
-        (
-            unencodable,
             "Choose a content folder outside AmpleFile application data.",
         ),
     ] {

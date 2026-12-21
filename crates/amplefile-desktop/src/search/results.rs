@@ -107,7 +107,7 @@ impl FileManager {
                 "Connected Folder"
             };
         let empty = !query.trim().is_empty()
-            && self.search.ordinary_count() == 0
+            && self.search.result_count() == 0
             && !self.search.is_searching()
             && !self.search.can_resume()
             && !self.search.pages.partial;
@@ -151,7 +151,8 @@ impl FileManager {
                 .splice(0..self.search.ranked_list_rows, ranked_rows);
             self.search.ranked_list_rows = ranked_rows;
         }
-        let result_rows = ranked_rows + 1 + self.search.ordinary_count();
+        let ordinary = self.search.ordinary_count();
+        let result_rows = ranked_rows + usize::from(ordinary > 0) + ordinary;
         let ask_label = self
             .worker_for_search()
             .filter(|_| !self.search.running && !query.trim().is_empty())
@@ -351,9 +352,10 @@ impl FileManager {
             .child(
                 FileRow::name()
                     .w(name)
+                    .pr(tokens::SPACE_10)
                     .flex_shrink_0()
                     .child(FileRow::icon().child(target_icon))
-                    .child(ui.ellipsis(hit.title.clone(), tokens::Text::Body)),
+                    .child(ui.file_label(hit.title.clone(), tokens::Text::Body, dir || chat)),
             )
             .child(
                 FileRow::detail(ui, active && focused)

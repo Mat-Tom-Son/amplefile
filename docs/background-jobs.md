@@ -152,6 +152,9 @@ SIGKILL (exit code 137)", rather than by the exit code alone.
 - **Quit and restart.** Quitting AmpleFile stops every running job the same
   way and records it `interrupted`; closing the window and sleep do not. A
   synchronous exit handler kills the process groups if the app exits abruptly.
+  In the Rust preview on macOS a pipe reader in each noninteractive job
+  group also stops that group if the Engine crashes. Interactive jobs
+  receive a hangup when the Engine’s terminal closes.
   On the next start, any job still `accepted` or `running` is recorded
   `interrupted`; if its process group leader is still alive with the recorded
   start time, it is killed. An interrupted job makes its request read `failed`,

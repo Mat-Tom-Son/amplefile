@@ -231,7 +231,7 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         ),
         tool(
             "tool_call",
-            "Invoke a discovered product tool by exact name.",
+            "Invoke a discovered product tool by exact name. Put amplefileCall on tool_call itself and only the tool's inputs in arguments.",
             json!({"name":text,"arguments":{"type":"object"}}),
             &["name"],
         ),

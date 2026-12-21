@@ -33,8 +33,8 @@ impl ChatHeader {
         }
     }
 
-    pub fn title(ui: Ui, title: impl Into<SharedString>) -> Div {
-        ui.ellipsis(title, Text::Body)
+    pub fn title(ui: Ui, title: impl Into<SharedString>) -> Stateful<Div> {
+        ui.hinted_label("chat-heading", title, Text::Body)
             .font_weight(FontWeight::SEMIBOLD)
     }
 
@@ -46,6 +46,14 @@ impl ChatHeader {
         open: bool,
         caret: impl IntoElement,
     ) -> Stateful<Div> {
+        let title = title.into();
+        let label = if open {
+            ui.ellipsis(title, Text::Body)
+                .font_weight(FontWeight::SEMIBOLD)
+                .into_any_element()
+        } else {
+            Self::title(ui, title).into_any_element()
+        };
         feedback(
             row()
                 .id(id)
@@ -55,7 +63,7 @@ impl ChatHeader {
                 .py(SPACE_4)
                 .gap(SPACE_4)
                 .rounded(RADIUS_SMALL)
-                .child(Self::title(ui, title))
+                .child(label)
                 .child(caret),
             ui,
             open.then_some(ui.palette.capsule),
@@ -216,11 +224,8 @@ impl ComposerMenu {
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         selected: bool,
-        focused: bool,
     ) -> Stateful<Div> {
-        let fill = if focused {
-            Some(ui.palette.hover)
-        } else if selected {
+        let fill = if selected {
             Some(Rgba {
                 a: 0.14,
                 ..ui.palette.accent
@@ -236,7 +241,7 @@ impl ComposerMenu {
                 .px(SPACE_10)
                 .gap(SPACE_8)
                 .rounded(RADIUS_CONTROL)
-                .child(ui.ellipsis(label, Text::Body).flex_1()),
+                .child(ui.hinted_label("model-label", label, Text::Body).flex_1()),
             ui,
             fill,
             false,
@@ -310,7 +315,7 @@ impl ComposerMeta {
     }
 
     pub fn place(element: Div) -> Div {
-        element.mt(SPACE_6).pl(SPACE_8).pr(SPACE_9)
+        element.mt(SPACE_6).pl(SPACE_8).pr(SPACE_9).flex_shrink_0()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -324,7 +329,7 @@ impl ComposerMeta {
         open: bool,
         disabled: bool,
     ) -> Stateful<Div> {
-        let setup = setup && !agent;
+        let label = label.into();
         let radius = if setup { RADIUS_CAPSULE } else { RADIUS_SMALL };
         let inset = if setup {
             SPACE_9
@@ -356,7 +361,13 @@ impl ComposerMeta {
                 FontWeight::MEDIUM
             })
             .children(leading)
-            .child(ui.ellipsis(label, Text::Caption))
+            .when_else(
+                open,
+                |button| button.child(ui.ellipsis(label.clone(), Text::Caption)),
+                |button| {
+                    button.child(ui.hinted_label("selected-model", label.clone(), Text::Caption))
+                },
+            )
             .when(!setup, |button| {
                 button.child(icons::glyph("chevron-down", CARET_ICON))
             });
@@ -470,7 +481,7 @@ impl WorkSteps {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.palette.muted)
                 .child(icons::glyph(icon, SPACE_12))
-                .child(ui.ellipsis(label, Text::Compact))
+                .child(ui.hinted_label("summary", label, Text::Compact))
                 .child(disclosure),
             ui,
             Some(ui.palette.capsule),
@@ -498,6 +509,30 @@ impl WorkSteps {
             .font_weight(FontWeight::MEDIUM)
     }
 
+    pub fn disclosure(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        label: impl IntoElement,
+        chevron: impl IntoElement,
+    ) -> Stateful<Div> {
+        feedback(
+            row()
+                .id(id)
+                .min_w_0()
+                .w_full()
+                .min_h(CHAT_HEADING_ACTION)
+                .gap(SPACE_6)
+                .pr(SPACE_4)
+                .rounded(RADIUS_SMALL)
+                .child(div().min_w_0().flex_1().child(label))
+                .child(chevron),
+            ui,
+            None,
+            false,
+            None,
+        )
+    }
+
     /// .work-step-target.file retains its place beside the verb.
     pub fn file_link(
         ui: Ui,
@@ -510,7 +545,8 @@ impl WorkSteps {
                 .min_w_0()
                 .rounded(RADIUS_TIGHT)
                 .text_color(ui.palette.link)
-                .child(ui.ellipsis(title, Text::Compact)),
+                .max_w_full()
+                .child(ui.file_label(title, Text::Compact, false)),
             ui,
             None,
             false,
@@ -556,6 +592,80 @@ impl WorkQuestion {
         ui.metrics
             .text(div(), Text::QuestionHeading)
             .child(label.into())
+    }
+
+    /// Give option text a real wrapping width. A selected answer needs a
+    /// visible mark, including when its outline is also showing focus.
+    pub fn choice(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        selected: Option<bool>,
+        multiple: bool,
+        disabled: bool,
+        text: Div,
+    ) -> Stateful<Div> {
+        let active = selected == Some(true);
+        let fill = Rgba {
+            a: if active { 0.13 } else { 0.05 },
+            ..ui.palette.accent
+        };
+        let outline = if active {
+            ui.palette.accent
+        } else {
+            ui.palette.secondary_outline
+        };
+        let option = row()
+            .id(id)
+            .w_full()
+            .min_w_0()
+            .items_start()
+            .min_h(QUESTION_OPTION_HEIGHT)
+            .px(SPACE_10)
+            .py(SPACE_8)
+            .gap(SPACE_8)
+            .rounded(RADIUS_SOFT)
+            .border(BORDER)
+            .border_color(outline)
+            .when_some(selected, |option, checked| {
+                let mark = row()
+                    .mt(((ui.metrics.line(Text::Body) - SMALL_ICON) / 2.).max(Pixels::ZERO))
+                    .flex_shrink_0()
+                    .size(SMALL_ICON)
+                    .justify_center()
+                    .rounded(if multiple {
+                        RADIUS_TIGHT
+                    } else {
+                        RADIUS_CAPSULE
+                    })
+                    .border(BORDER)
+                    .border_color(if checked {
+                        ui.palette.accent
+                    } else {
+                        ui.palette.muted
+                    })
+                    .when(checked, |mark| {
+                        mark.bg(ui.palette.accent).when_else(
+                            multiple,
+                            |mark| {
+                                mark.child(
+                                    icons::glyph("check", SPACE_12)
+                                        .text_color(ui.palette.on_accent),
+                                )
+                            },
+                            |mark| {
+                                mark.child(
+                                    div()
+                                        .size(SPACE_6)
+                                        .rounded(RADIUS_CAPSULE)
+                                        .bg(ui.palette.on_accent),
+                                )
+                            },
+                        )
+                    });
+                option.child(mark)
+            })
+            .child(text.min_w_0().flex_1());
+        feedback(option, ui, Some(fill), disabled, None)
     }
 
     /// .work-primary-button uses the Work accent at the disabled opacity.
@@ -604,6 +714,13 @@ impl ChildChatRow {
         state: impl Into<SharedString>,
         elapsed: Option<SharedString>,
     ) -> Stateful<Div> {
+        let state = state.into();
+        let attention = state.as_str() == "Question";
+        let ink = if attention {
+            ui.palette.link
+        } else {
+            ui.palette.muted
+        };
         feedback(
             row()
                 .id(id)
@@ -620,7 +737,8 @@ impl ChildChatRow {
                         .min_w_0()
                         .gap(SPACE_2)
                         .child(
-                            ui.ellipsis(title, Text::Compact)
+                            ui.hinted_label("child-title", title, Text::Compact)
+                                .w_full()
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
@@ -635,16 +753,19 @@ impl ChildChatRow {
                         .child(
                             ui.ellipsis(state, Text::Compact)
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(ui.palette.muted),
+                                .text_color(ink),
                         )
                         .children(elapsed.map(|time| {
                             ui.ellipsis(time, Text::Caption)
                                 .text_color(ui.palette.muted)
                         })),
                 )
-                .child(icons::glyph("chevron", SPACE_12).text_color(ui.palette.muted)),
+                .child(icons::glyph("chevron", SPACE_12).text_color(ink)),
             ui,
-            None,
+            attention.then_some(Rgba {
+                a: 0.08,
+                ..ui.palette.accent
+            }),
             false,
             None,
         )
@@ -666,7 +787,7 @@ impl ChildChatRow {
                 .rounded(RADIUS_SMALL)
                 .text_color(ui.palette.muted)
                 .child(icons::glyph("back", SMALL_ICON))
-                .child(ui.ellipsis(title, Text::Compact)),
+                .child(ui.hinted_label("child-parent-title", title, Text::Compact)),
             ui,
             None,
             false,

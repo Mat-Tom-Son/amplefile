@@ -2,8 +2,9 @@ use std::io;
 pub fn resources() -> io::Result<()> {
     // Bound allocation, CPU time and core dumps independently of format parsing.
     for (kind, limit) in [
+        #[cfg(target_os = "linux")]
         (libc::RLIMIT_AS, 1024 * 1024 * 1024u64),
-        (libc::RLIMIT_CPU, 60),
+        (libc::RLIMIT_CPU, 60u64),
         (libc::RLIMIT_CORE, 0),
         (libc::RLIMIT_FSIZE, 0),
     ] {
@@ -67,6 +68,7 @@ pub fn enter() -> io::Result<()> {
 #[cfg(target_os = "macos")]
 pub fn enter() -> io::Result<()> {
     use std::ffi::{CStr, c_char};
+    amplefile_core::watch_helper_memory(1024 << 20)?;
     #[link(name = "sandbox")]
     unsafe extern "C" {
         fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> i32;

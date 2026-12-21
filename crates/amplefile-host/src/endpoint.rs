@@ -4,7 +4,7 @@
 use sha2::{Digest, Sha256};
 use std::{
     env,
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     os::{
@@ -75,20 +75,70 @@ fn descriptor_path(directory: &File, _path: &Path) -> PathBuf {
 #[derive(Clone)]
 pub(super) struct Endpoint {
     path: PathBuf,
+    // Both listeners live in the same private directory. Derive the location
+    // once from the general socket, before changing the window's suffix.
+    in_profile: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn private_runtime(path: &Path) -> Option<PathBuf> {
+    // The window suffix is shorter. The general socket needs 24 hex digits,
+    // five bytes for ".sock" and a trailing NUL in Darwin's 104-byte sun_path.
+    if !path.is_absolute() {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    let directory = path.join(amplefile_core::identity::CLI_COMMAND);
+    if directory.as_os_str().len() + 1 + 24 + ".sock".len() >= 104 {
+        return None;
+    }
+    open_private(&path).ok()?;
+    Some(path)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_runtime(preferred: Option<OsString>) -> Option<PathBuf> {
+    if let Some(root) = preferred
+        .as_deref()
+        .and_then(|path| private_runtime(Path::new(path)))
+    {
+        return Some(root);
+    }
+    // A launcher may set TMPDIR to shared or deeply nested scratch space.
+    // Use Darwin's per-user runtime directory before trying a long profile.
+    let mut bytes = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: confstr writes at most bytes.len() bytes and includes the
+    // terminating NUL in the required capacity. Reject truncated paths.
+    let len = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            bytes.as_mut_ptr().cast(),
+            bytes.len(),
+        )
+    };
+    if len <= 1 || len > bytes.len() {
+        return None;
+    }
+    bytes.truncate(len - 1);
+    private_runtime(&PathBuf::from(OsString::from_vec(bytes)))
 }
 
 impl Endpoint {
+    fn new(state: &Path, path: PathBuf) -> Self {
+        let in_profile = path == state.join(PROFILE_SOCKET);
+        Self { path, in_profile }
+    }
+
     pub(super) fn listen(state: &Path) -> crate::HostResult<(Self, UnixListener)> {
         #[cfg(target_os = "linux")]
-        let runtime = env::var_os("XDG_RUNTIME_DIR");
-        #[cfg(target_os = "macos")]
-        let runtime = env::var_os("TMPDIR");
-        let runtime = runtime
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .and_then(|path| path.canonicalize().ok())
             .filter(|path| open_private(path).is_ok());
 
+        #[cfg(target_os = "macos")]
+        let runtime = mac_runtime(env::var_os("TMPDIR"));
         let path = if let Some(runtime) = runtime {
             let directory = runtime.join(amplefile_core::identity::CLI_COMMAND);
             private_directory(&directory)?;
@@ -104,14 +154,21 @@ impl Endpoint {
         } else {
             state.join(PROFILE_SOCKET)
         };
-        let endpoint = Self { path };
+        let endpoint = Self::new(state, path);
         let listener = endpoint.bind()?;
         Ok((endpoint, listener))
     }
 
     pub(super) fn window(&self) -> Self {
+        // With macOS's per-user TMPDIR the Engine socket can already occupy
+        // all 103 usable bytes of sun_path. Keep the full profile hash.
+        #[cfg(target_os = "macos")]
+        let extension = "win";
+        #[cfg(not(target_os = "macos"))]
+        let extension = "window.sock";
         Self {
-            path: self.path.with_extension("window.sock"),
+            path: self.path.with_extension(extension),
+            in_profile: self.in_profile,
         }
     }
 
@@ -175,7 +232,7 @@ impl Endpoint {
                 "Invalid Engine socket location",
             ));
         }
-        Ok(Self { path })
+        Ok(Self::new(state, path))
     }
 
     fn at_address<T>(
@@ -190,7 +247,7 @@ impl Endpoint {
             .path
             .file_name()
             .ok_or_else(|| io::Error::other("Missing socket name"))?;
-        if name != OsStr::new(PROFILE_SOCKET) {
+        if !self.in_profile {
             let runtime = parent
                 .parent()
                 .ok_or_else(|| io::Error::other("Missing runtime directory"))?;
@@ -263,7 +320,7 @@ fn peer_uid(stream: &UnixStream) -> crate::HostResult<libc::uid_t> {
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut user, &mut group) } == 0 {
         Ok(user)
     } else {
-        Err(io::Error::last_os_error())
+        Err(io::Error::last_os_error().into())
     }
 }
 
@@ -282,9 +339,7 @@ mod tests {
                 .kind(),
             io::ErrorKind::PermissionDenied,
         );
-        let endpoint = Endpoint {
-            path: parent.join(PROFILE_SOCKET),
-        };
+        let endpoint = Endpoint::new(&parent, parent.join(PROFILE_SOCKET));
         let _listener = endpoint.at_address(|address| UnixListener::bind(address))?;
         endpoint.connect()?;
         for mode in [0o720, 0o702] {
@@ -298,6 +353,30 @@ mod tests {
     }
 
     #[test]
+    fn profile_fallback_keeps_the_private_socket_directory_for_both_listeners() -> io::Result<()> {
+        let temp = tempfile::tempdir_in("/tmp")?;
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o755))?;
+        let state = temp.path().join("native-host");
+        private_directory(&state)?;
+        let endpoint = Endpoint::new(&state, state.join(PROFILE_SOCKET));
+        let _general = endpoint.bind()?;
+        endpoint.publish(&state)?;
+        let window = endpoint.window().bind()?;
+        let _client = Endpoint::locate(&state)?.prefer_window()?.connect()?;
+        window.set_nonblocking(true)?;
+        window.accept()?;
+        // A filename alone must not grant the fallback exception elsewhere.
+        let other = Endpoint::new(temp.path(), state.join(PROFILE_SOCKET));
+        for socket in [&other, &other.window()] {
+            assert_eq!(
+                socket.connect().unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejects_a_peer_uid_different_from_the_expected_uid() -> io::Result<()> {
         let (stream, _peer) = UnixStream::pair()?;
         verify_peer(&stream, uid())?;
@@ -308,15 +387,59 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_runtime_handles_long_or_shared_launcher_directories() -> io::Result<()> {
+        let root = tempfile::tempdir_in("/private/tmp")?;
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700))?;
+        let short = root.path().to_owned();
+        let long = short.join("launcher-".repeat(12));
+        private_directory(&long)?;
+        assert_eq!(
+            mac_runtime(Some(short.clone().into_os_string())),
+            Some(short.clone())
+        );
+        assert!(private_runtime(&long).is_none());
+        let system = mac_runtime(None).expect("private Darwin user temporary directory");
+        assert_eq!(
+            mac_runtime(Some(long.into_os_string())),
+            Some(system.clone())
+        );
+        fs::set_permissions(&short, fs::Permissions::from_mode(0o755))?;
+        assert_eq!(mac_runtime(Some(short.into_os_string())), Some(system));
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn window_socket_fits_even_when_the_engine_uses_all_of_sun_path() -> io::Result<()> {
+        let root = tempfile::tempdir_in("/private/tmp")?;
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700))?;
+        let parent = root.path().join("runtime");
+        private_directory(&parent)?;
+        let available = 103 - parent.as_os_str().len() - "/.sock".len();
+        let endpoint = Endpoint::new(
+            &parent,
+            parent.join(format!("{}.sock", "a".repeat(available))),
+        );
+        let _engine = endpoint.bind()?;
+        let window = endpoint.window();
+        assert_ne!(window.path, endpoint.path);
+        let listener = window.bind()?;
+        endpoint.publish(&parent)?;
+        let _client = Endpoint::locate(&parent)?.prefer_window()?.connect()?;
+        listener.set_nonblocking(true)?;
+        listener.accept()?;
+        Ok(())
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn connects_to_a_socket_in_a_long_profile_path() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let parent = temp.path().join("long-profile-".repeat(16));
         private_directory(&parent)?;
-        let endpoint = Endpoint {
-            path: parent.join(PROFILE_SOCKET),
-        };
+        let endpoint = Endpoint::new(&parent, parent.join(PROFILE_SOCKET));
         let listener = endpoint.at_address(|address| UnixListener::bind(address))?;
         endpoint.publish(&parent)?;
         let _client = Endpoint::locate(&parent)?.connect()?;

@@ -6,10 +6,7 @@ use crate::controls::Button;
 use amplefile_desktop::ui::{WorkQuestion, tokens::*};
 use amplefile_host::{ConversationAct, HostClient, PersonQuestion, Surface};
 use gpui::{Div, div};
-use gpui_component::{
-    Disableable,
-    input::{Input, InputEvent, InputState},
-};
+use gpui_component::input::{InputEvent, InputState};
 
 #[derive(Default)]
 pub struct Questions {
@@ -20,13 +17,33 @@ pub struct Questions {
     pub sent: Option<String>,
     pub inputs: HashMap<String, Entity<InputState>>,
     sending: BTreeSet<String>,
+    reveal_first: std::cell::Cell<bool>,
     observation: Option<gpui::Task<()>>,
 }
 impl Questions {
+    pub(super) fn stash(
+        &self,
+        drafts: &mut crate::interactions::AnswerDrafts,
+        w: Option<&Window>,
+        cx: &App,
+    ) {
+        for question in &self.rows {
+            if question.saved_answer.is_none()
+                && !self.sending.contains(&question.question_id)
+                && let Some(input) = self.inputs.get(&question.question_id)
+            {
+                let draft = crate::interactions::TextDraft::read(input.read(cx), w, cx);
+                if !draft.value.trim().is_empty() {
+                    drafts.questions.truncate(63);
+                    drafts.questions.push_front((question.clone(), draft));
+                }
+            }
+        }
+    }
     fn replace_rows(
         &mut self,
         rows: Vec<PersonQuestion>,
-        drafts: &mut std::collections::VecDeque<(String, Entity<InputState>)>,
+        drafts: &mut crate::interactions::AnswerDrafts,
         w: &mut Window,
         cx: &mut Context<FileManager>,
     ) -> bool {
@@ -35,28 +52,38 @@ impl Questions {
         }
         self.inputs
             .retain(|id, _| rows.iter().any(|row| &row.question_id == id));
+        if rows.first().map(|row| &row.question_id) != self.rows.first().map(|row| &row.question_id)
+        {
+            self.reveal_first.set(!rows.is_empty());
+        }
         self.rows = rows;
         for question in &self.rows {
             let key = &question.question_id;
             if question.saved_answer.is_some() || self.inputs.contains_key(key) {
                 continue;
             }
-            if let Some(index) = drafts.iter().position(|(id, _)| id == key)
-                && let Some((id, input)) = drafts.remove(index)
-            {
-                self.inputs.insert(id, input);
-                continue;
-            }
+            let draft = drafts
+                .questions
+                .iter()
+                .position(|(saved, _)| saved == question)
+                .and_then(|index| drafts.questions.remove(index))
+                .map(|(_, draft)| draft)
+                .unwrap_or_default();
             let placeholder = if question.options.is_empty() {
                 "Your answer"
             } else {
                 "Or write your own answer"
             };
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder(placeholder));
+            let input = cx.new(|cx| {
+                InputState::new(w, cx)
+                    .placeholder(placeholder)
+                    .default_value(draft.value.clone())
+            });
+            draft.restore_cursor(&input, w, cx);
             let id = key.clone();
-            cx.subscribe(&input, move |v, field, event, cx| match event {
+            cx.subscribe_in(&input, w, move |v, field, event, w, cx| match event {
                 InputEvent::PressEnter { secondary: false } => {
-                    v.answer_person_question(&id, field.read(cx).value().to_string(), cx);
+                    v.answer_person_question(&id, field.read(cx).value().to_string(), w, cx);
                 }
                 InputEvent::Change => cx.notify(),
                 _ => {}
@@ -153,7 +180,7 @@ impl FileManager {
                             Ok(rows) => {
                                 if view.chat.questions.replace_rows(
                                     rows,
-                                    &mut view.chat.question_drafts,
+                                    &mut view.chat.answer_drafts,
                                     w,
                                     cx,
                                 ) {
@@ -195,8 +222,11 @@ impl FileManager {
         {
             return None;
         }
+        let scroll = self.chat.transcript.focus_scroll();
         let mut cards = div().flex().flex_col().w_full().gap(SPACE_7);
-        for question in self.chat.questions.rows.clone() {
+        let reveal =
+            self.chat.questions.reveal_first.take() && !self.chat.transcript.away_from_latest();
+        for (index, question) in self.chat.questions.rows.clone().into_iter().enumerate() {
             let id = question.question_id;
             let scope = gpui::SharedString::from(format!("person-question-{id}"));
             let ui = crate::appearance::chat_ui();
@@ -210,6 +240,9 @@ impl FileManager {
                     question.text.clone(),
                     WorkQuestion::prompt(ui, question.text.clone()),
                 ));
+            if reveal && index == 0 {
+                card = crate::interactions::reveal_question(card, scroll.clone());
+            }
             let sending = self.chat.questions.sending.contains(&id);
             if let Some(answer) = question.saved_answer {
                 let label = format!("Your saved answer, {answer}");
@@ -229,21 +262,19 @@ impl FileManager {
                                 .child(answer.clone()),
                         ),
                     )
-                    .child(
-                        Button::new(gpui::SharedString::from(format!("answer-{id}")))
-                            .primary()
-                            .compact()
-                            .accessible()
-                            .label(if sending {
-                                "Sending…"
-                            } else {
-                                "Continue with Saved Answer"
-                            })
-                            .disabled(sending || self.chat.running().is_some())
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.answer_person_question(&id, answer.clone(), cx)
-                            })),
-                    );
+                    .child(crate::interactions::answer_button(
+                        gpui::SharedString::from(format!("answer-{id}")),
+                        if sending {
+                            "Sending…"
+                        } else {
+                            "Continue with Saved Answer"
+                        },
+                        sending || self.chat.running().is_some(),
+                        Some(&scroll),
+                        cx.listener(move |view, _, w, cx| {
+                            view.answer_person_question(&id, answer.clone(), w, cx)
+                        }),
+                    ));
                 cards = cards.child(card);
                 continue;
             }
@@ -251,26 +282,38 @@ impl FileManager {
                 continue;
             };
             if !question.options.is_empty() {
-                let mut options = div().w_full().flex().flex_wrap().gap(SPACE_6);
+                let mut options = div().w_full().min_w_0().flex().flex_col().gap(SPACE_6);
                 for (i, option) in question.options.into_iter().enumerate() {
                     let id = id.clone();
-                    options = options.child(
-                        crate::motion::chat::question_choice(
-                            Button::new((
-                                gpui::SharedString::from(format!("question-option-{id}")),
-                                i,
-                            )),
-                            false,
-                            cx,
-                        )
-                        .label(option.clone())
-                        .accessible()
-                        .compact()
-                        .disabled(sending)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.answer_person_question(&id, option.clone(), cx)
-                        })),
+                    let key = (gpui::SharedString::from(format!("question-option-{id}")), i);
+                    let desc = crate::semantics::Description::new(
+                        key.clone(),
+                        accesskit::Role::Button,
+                        option.clone(),
+                    )
+                    .reveal_in(&scroll);
+                    let choice = WorkQuestion::choice(
+                        ui,
+                        key,
+                        None,
+                        false,
+                        sending,
+                        ui.metrics.text(div(), Text::Body).child(option.clone()),
                     );
+                    options = options.child(if sending {
+                        desc.properties(|node| node.set_disabled())
+                            .wrap(choice)
+                            .into_any_element()
+                    } else {
+                        desc.press(
+                            choice,
+                            cx.listener(move |view, _, w, cx| {
+                                view.answer_person_question(&id, option.clone(), w, cx)
+                            }),
+                        )
+                        .inset_focus()
+                        .into_any_element()
+                    });
                 }
                 card = card.child(options);
             }
@@ -283,50 +326,33 @@ impl FileManager {
                     .flex_col()
                     .items_start()
                     .gap(SPACE_6)
-                    .child(crate::motion::chat::QuestionField {
-                        id: gpui::SharedString::from(format!("question-field-{id}")).into(),
-                        focus: input.read(cx).focus_handle(cx),
-                        input: crate::semantics::input(
-                            (scope.clone(), 1),
-                            format!("Your answer to {}", question.text),
-                            &input,
-                            cx,
-                            WorkQuestion::field_input(
-                                ui,
-                                Input::new(&input)
-                                    .w_full()
-                                    .disabled(sending)
-                                    .appearance(false),
-                            ),
-                        )
-                        .into_any_element(),
-                    })
-                    .child(
-                        Button::new(gpui::SharedString::from(format!("answer-{id}")))
-                            .compact()
-                            .primary()
-                            .disabled(sending || empty)
-                            .label(if sending { "Sending…" } else { "Send Answer" })
-                            .accessible()
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.answer_person_question(
-                                    &key,
-                                    input.read(cx).value().to_string(),
-                                    cx,
-                                )
-                            })),
-                    ),
+                    .child(crate::interactions::answer_field(
+                        (scope.clone(), 1),
+                        format!("Your answer to {}", question.text),
+                        &input,
+                        sending,
+                        &scroll,
+                        cx,
+                    ))
+                    .child(crate::interactions::answer_button(
+                        gpui::SharedString::from(format!("answer-{id}")),
+                        if sending { "Sending…" } else { "Send Answer" },
+                        sending || empty,
+                        Some(&scroll),
+                        cx.listener(move |v, _, w, cx| {
+                            v.answer_person_question(
+                                &key,
+                                input.read(cx).value().to_string(),
+                                w,
+                                cx,
+                            )
+                        }),
+                    )),
             );
             cards = cards.child(card);
         }
         if self.chat.questions.sent.is_some() {
-            cards = cards.child(
-                Button::new("person-answer-sent")
-                    .compact()
-                    .accessible()
-                    .label("Answer Sent")
-                    .disabled(true),
-            );
+            cards = cards.child(crate::interactions::sent_confirmation("person-answer-sent"));
         }
         if let Some(notice) = &self.chat.questions.notice {
             cards = cards.child(
@@ -367,7 +393,13 @@ impl FileManager {
         Some(cards)
     }
 
-    pub fn answer_person_question(&mut self, id: &str, answer: String, cx: &mut Context<Self>) {
+    pub fn answer_person_question(
+        &mut self,
+        id: &str,
+        answer: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let answer = answer.trim();
         let Some((_, scope)) = self.chat_context() else {
             return;
@@ -378,6 +410,7 @@ impl FileManager {
         {
             return;
         }
+        self.focus_chat(w, cx);
         self.chat.questions.notice = None;
         let state = self.state.clone();
         let generation = self.chat.generation;

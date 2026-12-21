@@ -81,17 +81,21 @@ impl ToolServer {
             ]
         }))
     }
-    pub fn catalog(&self) -> Vec<Value> {
+    fn available_tools(&self) -> Vec<Value> {
         let mut list = Self::catalog_for(self.folder.is_some());
         if !crate::background_wait::supported(self.harness) {
             list.retain(|tool| tool["name"] != crate::background_wait::NAME);
         }
-        let prefix = crate::harness_tool::call_prefix(self.task);
+        list
+    }
+    pub fn catalog(&self) -> Vec<Value> {
+        let mut list = self.available_tools();
+        let guide = crate::harness_tool::call_guide(self.task);
         for tool in &mut list {
             let schema = &mut tool["inputSchema"];
             schema["properties"]["amplefileCall"] = json!({
                 "type": "string",
-                "description": format!("Use {prefix}000001 for the first call, then increment the final six digits. Retry with the same identifier.")
+                "description": guide
             });
             if let Some(required) = schema["required"].as_array_mut() {
                 required.push(json!("amplefileCall"));
@@ -416,8 +420,10 @@ impl ToolServer {
                 .as_str()
                 .filter(|s| s.encode_utf16().count() <= 500)
                 .ok_or_else(|| invalid("Provide a search of up to 500 characters."))?;
+            // The MCP envelope owns amplefileCall. A proxy's inner schema
+            // must describe exactly what execute() validates as arguments.
             let result = crate::tool_search::search(
-                self.catalog(),
+                self.available_tools(),
                 query,
                 self.harness == crate::Harness::Antigravity,
             )?;
@@ -551,7 +557,7 @@ pub fn serve_harness_tools_with(
     let mut line = Vec::new();
     loop {
         line.clear();
-        if !super::process::read_line(&mut input, &mut line)? {
+        if !super::process::read_turn_line(&mut input, &mut line)? {
             break;
         }
         let parsed = serde_json::from_slice::<Value>(&line);
@@ -623,5 +629,87 @@ mod release_job_contract {
         for field in ["description", "inputSchema"] {
             assert_eq!(job[field], fixture["outputs"]["jobStart"][field]);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_window_tools {
+    use super::*;
+    use crate::Harness;
+
+    #[test]
+    fn every_adapter_forwards_window_images_and_a_single_call_id() -> crate::EngineResult<()> {
+        for harness in Harness::ALL {
+            let server = ToolServer {
+                host: PathBuf::new(),
+                root: PathBuf::new(),
+                token: String::new(),
+                task: Uuid::new_v4(),
+                folder: Some("fixture".to_owned()),
+                harness,
+                chat: String::new(),
+            };
+            let catalog = server.catalog();
+            let observe = catalog.iter().find(|t| t["name"] == "observe_ui").unwrap();
+            let schema = &observe["inputSchema"];
+            assert!(
+                schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("amplefileCall"))
+            );
+            assert!(
+                schema["properties"]["mode"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("visual"))
+            );
+
+            assert_eq!(
+                schema["properties"]["amplefileCall"]["description"],
+                crate::harness_tool::call_guide(server.task)
+            );
+            let call = format!("{}00000a", crate::harness_tool::call_prefix(server.task));
+            let id = crate::harness_tool::call_id(server.task, &call)?;
+            let args = json!({"root":"@r1","mode":"visual"});
+            if harness == Harness::Antigravity {
+                let search = server.execute(
+                    "tool_search",
+                    &json!({"query":"observe_ui"}),
+                    id,
+                    |_, _| unreachable!(),
+                )?;
+                let discovered = &search["structuredContent"]["tools"][0]["inputSchema"];
+                assert_eq!(
+                    discovered,
+                    &ToolServer::resident_spec(true, "observe_ui").unwrap()["inputSchema"]
+                );
+                crate::tool_catalog::validate(discovered, &args)?;
+            }
+            let expected = json!({
+                "content":[{"type":"text","text":"Window"},{"type":"image","mimeType":"image/png","data":"aW1hZ2U="}],
+                "structuredContent":{"stateId":"state-window"}
+            });
+            for (tool, mut input) in [
+                ("observe_ui", args.clone()),
+                ("tool_call", json!({"name":"observe_ui","arguments":args})),
+            ] {
+                input["amplefileCall"] = json!(call);
+                let response =
+                    server.forward(tool, &input, &mut |_, _, task, received, name, params| {
+                        assert_eq!(task, server.task);
+                        assert_eq!(received, id);
+                        server
+                            .execute(name, params, received, |name, params| {
+                                assert_eq!(name, "observe_ui");
+                                assert_eq!(params, &args);
+                                Ok(expected.clone())
+                            })
+                            .map_err(io::Error::from)
+                    })?;
+                assert_eq!(response, expected);
+            }
+        }
+        Ok(())
     }
 }

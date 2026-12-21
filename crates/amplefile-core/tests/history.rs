@@ -13,7 +13,9 @@ use tempfile::tempdir;
 #[test]
 fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io::Result<()> {
     use amplefile_core::{finish_turn_checkpoint, restore_checkpoint, start_turn_checkpoint};
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    use std::ffi::OsStr;
+    #[cfg(not(target_os = "macos"))]
+    use std::os::unix::ffi::OsStrExt;
 
     let tmp = tempdir()?;
     let root = tmp.path().join("Contents");
@@ -21,6 +23,7 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
     fs::create_dir(&root)?;
     let folder = Registry::connect(&state, &root)?;
     let invalid = [
+        #[cfg(not(target_os = "macos"))]
         OsStr::from_bytes(b"broken-\xff.txt"),
         OsStr::new("with\\backslash.txt"),
     ];
@@ -78,8 +81,17 @@ fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Resu
     let folder = Registry::connect(&state, &root)?;
     let matches = |path: &str| path.ends_with(".txt");
     let before = start_turn_checkpoint(&state, &folder)?;
+    // APFS cannot create a non-UTF-8 name. A backslash is also a name
+    // History cannot encode as a portable path.
+    let invalid_name = |bytes: &'static [u8], mac: &'static str| {
+        if cfg!(target_os = "macos") {
+            OsStr::new(mac)
+        } else {
+            OsStr::from_bytes(bytes)
+        }
+    };
     fs::write(
-        root.join(OsStr::from_bytes(b"file-\xff.md")),
+        root.join(invalid_name(b"file-\xff.md", "file\\name.md")),
         b"not selected",
     )?;
     fs::write(root.join("notes.txt"), b"selected notes")?;
@@ -97,7 +109,7 @@ fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Resu
     );
     drop(handoff);
 
-    let skipped = root.join(OsStr::from_bytes(b"folder-\xff"));
+    let skipped = root.join(invalid_name(b"folder-\xff", "folder\\name"));
     fs::create_dir(&skipped)?;
     fs::write(skipped.join("inside.txt"), b"also matches the handoff")?;
     let after = finish_turn_checkpoint(&state, &folder, &before)?;

@@ -21,7 +21,10 @@ starts its single continuation only when the Chat is idle.
 
 In the native preview, the AmpleFile Agent's popover reads the same
 request graph as a Worker Chat for questions, child outcomes and result
-files. Its placement trail also reads the Agent request's recorded file
+files. Work Progress in the AmpleFile Agent includes the Workers reached
+through handoffs and each Worker's selected result files. A Worker's own
+Chat shows only its immediate children and their selected files.
+The placement trail also reads the Agent request's recorded file
 and Connected Folder actions. Stop uses the popover's surface identity
 and reports the turns it stopped or whether the work had already ended.
 
@@ -324,7 +327,9 @@ amplefile requests list|show --request <id> --json                          # re
   `chat wait --parent-task <its own task id>`. While the parent's turn runs,
   a read that names that turn with `--parent-task` counts as the parent's
   own: reading a child's settled result with `chat result` or `agent result`
-  records that child turn as delivered, and a `chat status` or `agent status`
+  records the returned child turn as delivered. If a wait follows an
+  original task through a handoff or an answer, the returned turn can be
+  a later continuation. A `chat status` or `agent status`
   that shows the child waiting only on the person's answer records those
   questions as seen (they are already in Needs you). `chat wait` ends with
   one of these reads and passes the turn it names on to it. No follow-up turn

@@ -557,7 +557,7 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
         } else {
             "sans-serif"
         };
-        let ui = match p.font {
+        let ui: SharedString = match p.font {
             UiFont::Default => {
                 #[cfg(target_os = "linux")]
                 if let Some(system) = SYSTEM_FONT.with_borrow(Clone::clone) {
@@ -629,8 +629,37 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
         }
     })
 }
+#[cfg(target_os = "macos")]
+fn sync_native_appearance(cx: &App) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+    };
+    // AppKit may call GPUI back synchronously. Apply only after the current
+    // UI update has returned, and clear the override for System mode.
+    cx.foreground_executor()
+        .spawn(async {
+            let Some(main) = MainThreadMarker::new() else {
+                return;
+            };
+            let app = NSApplication::sharedApplication(main);
+            // SAFETY: AppKit exports both immutable names on all supported Macs.
+            let appearance = match settings().mode {
+                Mode::System => None,
+                Mode::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
+                Mode::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
+            };
+            if app.appearance() != appearance {
+                app.setAppearance(appearance.as_deref());
+            }
+        })
+        .detach();
+}
+
 fn apply(p: Appearance, cx: &mut App) {
     STYLE.set(p);
+    #[cfg(target_os = "macos")]
+    sync_native_appearance(cx);
     let light = match p.mode {
         Mode::Light => true,
         Mode::Dark => false,

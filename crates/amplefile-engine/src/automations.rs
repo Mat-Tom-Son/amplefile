@@ -49,10 +49,13 @@ mod authority;
 #[cfg(test)]
 mod watch_contract;
 
-fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
+fn occurrence_id(id: &str, sum: &str, slot: &str) -> String {
     use sha2::{Digest, Sha256};
     let hash = format!("{:x}", Sha256::digest(format!("{id}\0{sum}\0{slot}")));
-    json!({"occurrenceId":format!("at-{}",&hash[..32]),"slotAt":slot,"consumedAt":stamp(ms),"runId":run})
+    format!("at-{}", &hash[..32])
+}
+fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
+    json!({"occurrenceId":occurrence_id(id,sum,slot),"slotAt":slot,"consumedAt":stamp(ms),"runId":run})
 }
 pub(crate) fn millis(v: &Value) -> Option<u64> {
     DateTime::parse_from_rfc3339(v.as_str()?)
@@ -244,7 +247,7 @@ impl Automations {
         svc.visit_receipts(None, |r| {
             if r["scope"] == "automation"
                 && r["outcome"] == "completed"
-                && let Some(id) = r["runId"].as_str()
+                && let Some(id) = r["scheduledRunId"].as_str().or_else(|| r["runId"].as_str())
             {
                 missed_once.remove(id);
             }
@@ -255,7 +258,9 @@ impl Automations {
                     unfinished.insert(id.to_owned(), r);
                 } else {
                     unfinished.remove(id);
-                    if r["outcome"] == "skipped" && r["occurrenceId"].is_string() {
+                    // A crash can separate the terminal run and its lifecycle
+                    // receipt. Reconcile the receipt without dispatching work.
+                    if r["occurrenceId"].is_string() {
                         missed_once.insert(id.to_owned(), r);
                     }
                 }
@@ -263,7 +268,7 @@ impl Automations {
         })?;
         svc.recover_interrupted_runs(unfinished)?;
         for run in missed_once.into_values() {
-            svc.finish_skipped_once(&mut lock(&svc.inner.state), &run)?;
+            svc.finish_once(&mut lock(&svc.inner.state), &run)?;
         }
         // Recovery has settled the old admissions in the journal. Status
         // opens with only the runs admitted by this Engine session.
@@ -293,7 +298,10 @@ impl Automations {
             }
             run["outcome"] = "interrupted".into();
             run["detail"] = "AmpleFile exited before this run settled.".into();
-            self.append(run)?;
+            let run = self.append(run)?;
+            if run["occurrenceId"].is_string() {
+                self.finish_once(&mut state, &run)?;
+            }
         }
         let mut changed = false;
         for row in state.file["automations"]
@@ -666,7 +674,7 @@ impl Automations {
                 return Err(invalid("This automation is off; enable it again to run it.").into());
             }
         }
-        let d = normalize_stored(row["declaration"].clone())?;
+        let d = crate::automation_declaration::normalize_for_run(row["declaration"].clone())?;
         let sum = digest(&d)?;
         if row["digest"] != sum
             || row["grants"]
@@ -733,20 +741,18 @@ impl Automations {
             && existing["outcome"] == "skipped"
             && existing["occurrenceId"].is_string()
         {
-            return self.finish_skipped_once(state, &existing);
+            return self.finish_once(state, &existing);
         }
-        let occurrence = at_occurrence(
+        run["occurrenceId"] = occurrence_id(
             field(&run, "automationId")?,
             field(&run, "digest")?,
             field(&run["cause"], "slotAt")?,
-            field(&run, "runId")?,
-            now(),
-        );
-        run["occurrenceId"] = occurrence["occurrenceId"].clone();
+        )
+        .into();
         let run = self.append(run)?;
-        self.finish_skipped_once(state, &run)
+        self.finish_once(state, &run)
     }
-    fn finish_skipped_once(&self, state: &mut State, run: &Value) -> crate::EngineResult<()> {
+    fn finish_once(&self, state: &mut State, run: &Value) -> crate::EngineResult<()> {
         let id = field(run, "automationId")?;
         let Ok(row) = record(&state.file, id) else {
             return Ok(());
@@ -754,19 +760,30 @@ impl Automations {
         let trigger = &row["declaration"]["trigger"];
         if row["digest"] != run["digest"]
             || trigger["kind"] != "at"
-            || trigger["ifMissed"] != "skip"
             || trigger["at"] != run["cause"]["slotAt"]
         {
             return Ok(());
         }
-        if row["health"] == "enabled" {
+        if row["health"] == "enabled"
+            && run["outcome"] == "skipped"
+            && trigger["ifMissed"] == "skip"
+        {
             self.claim_slot(state, id, run)?;
-        } else if row["atOccurrence"]["runId"] != run["runId"] {
+        }
+        let occurrence = &mut record_mut(&mut state.file, id)?["atOccurrence"];
+        if occurrence["runId"] != run["runId"] || occurrence["occurrenceId"] != run["occurrenceId"]
+        {
             return Ok(());
+        }
+        if occurrence["finishedAt"].is_null() {
+            occurrence["finishedAt"] = run["at"].clone();
+            self.save(&state.file)?;
         }
         self.append(json!({
             "scope":"automation","outcome":"completed","automationId":id,
             "digest":run["digest"],"runId":run["runId"],
+            "scheduledRunId":run["runId"],"occurrenceId":run["occurrenceId"],
+            "detail":"The one-time scheduled occurrence was consumed and reached a terminal outcome.",
         }))?;
         Ok(())
     }
@@ -871,7 +888,7 @@ impl Automations {
                 store::atomic(&path, b"")?;
             }
         }
-        let accepted = self.append(json!({
+        let mut admission = json!({
             "scope": "run",
             "outcome": "accepted",
             "automationId": id,
@@ -879,7 +896,13 @@ impl Automations {
             "digest": row["digest"],
             "cause": cause,
             "title": row["declaration"]["title"]
-        }))?;
+        });
+        if row["declaration"]["trigger"]["kind"] == "at"
+            && let Some(slot) = cause["slotAt"].as_str()
+        {
+            admission["occurrenceId"] = occurrence_id(id, &digest, slot).into();
+        }
+        let accepted = self.append(admission)?;
         if let Err(error) = self.claim_slot(&mut state, id, &accepted) {
             lock(&self.inner.runs).records.remove(&run_id);
             return Err(error);

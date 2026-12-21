@@ -531,6 +531,9 @@ pub struct Registry {
     folders: Vec<ConnectedFolder>,
 }
 impl Registry {
+    /// Watch the state directory for replacement of this file, not its inode.
+    pub const FILE_NAME: &'static str = REGISTRY;
+
     pub fn load(state: &Path) -> crate::CoreResult<Self> {
         let (_, mut data) = registry_data(state)?;
         let state = fs::canonicalize(state).or_else(|_| std::path::absolute(state))?;

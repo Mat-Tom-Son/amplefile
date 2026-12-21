@@ -2,7 +2,7 @@
 //! ownership, History points and the observed filesystem entries stay here.
 use crate::{Server, Surface, WindowAction};
 use amplefile_core::{self as core, CheckpointGuard, ConnectedFolder, Registry};
-use amplefile_platform::{Entry, system_trash};
+use amplefile_platform::Entry;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -831,12 +831,12 @@ impl Server {
                     {
                         Ok(Step::PutBack {
                             at: at.clone(),
-                            id: system_trash::put_with_id(&self.root, &entry)?,
+                            id: amplefile_platform::system_trash::put_with_id(&self.root, &entry)?,
                         })
                     }
                     #[cfg(not(target_os = "linux"))]
                     {
-                        Err(changed("Use Move to Trash for this file."))
+                        Err(changed("Use Move to Trash for this file.").into())
                     }
                 }
             }

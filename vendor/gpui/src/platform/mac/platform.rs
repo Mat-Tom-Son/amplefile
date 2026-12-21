@@ -1536,7 +1536,7 @@ unsafe fn ns_string(string: &str) -> id {
     unsafe { NSString::alloc(nil).init_str(string).autorelease() }
 }
 
-unsafe fn ns_url_to_path(url: id) -> Result<PathBuf> {
+pub(super) unsafe fn ns_url_to_path(url: id) -> Result<PathBuf> {
     let path: *mut c_char = msg_send![url, fileSystemRepresentation];
     anyhow::ensure!(!path.is_null(), "url is not a file path: {}", unsafe {
         CStr::from_ptr(url.absoluteString().UTF8String()).to_string_lossy()

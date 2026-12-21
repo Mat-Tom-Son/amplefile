@@ -96,13 +96,18 @@ impl FileManager {
     }
 
     pub(super) fn chat_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let error = self.chat.error.as_ref()?;
+        let error = self
+            .chat
+            .error
+            .as_ref()
+            .or(self.chat.refs.drop_error.as_ref())?;
         let retry = self
             .chat
             .retry_error
             .as_ref()
             .filter(|(message, retry)| {
-                message == error
+                self.chat.error.is_some()
+                    && message == error
                     && !self.chat.busy
                     && (matches!(retry, NoticeRetry::Read) || self.chat.has_message)
             })
@@ -124,8 +129,11 @@ impl FileManager {
                     .label("Dismiss")
                     .accessible()
                     .on_click(cx.listener(|v, _, _, cx| {
-                        v.chat.error = None;
-                        v.chat.retry_error = None;
+                        if v.chat.error.take().is_some() {
+                            v.chat.retry_error = None;
+                        } else {
+                            v.chat.refs.drop_error = None;
+                        }
                         cx.notify();
                     })),
             )

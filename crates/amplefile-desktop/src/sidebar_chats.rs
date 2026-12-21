@@ -151,7 +151,7 @@ impl FileManager {
             .branches
             .attention(&record.folder.id, &record.chat.id);
         if record.question
-            || branch == Some("Question · ")
+            || branch == Some(crate::child_chats::Attention::Question)
             || visible
                 && self
                     .chat
@@ -613,9 +613,13 @@ impl FileManager {
                             ))
                         })
                         .child(
-                            ui.ellipsis(folder.name.clone(), tokens::Text::Caption)
-                                .text_color(rgb(MUTED))
-                                .flex_auto(),
+                            ui.folder_label(
+                                "folder-name",
+                                folder.name.clone(),
+                                tokens::Text::Caption,
+                            )
+                            .text_color(rgb(MUTED))
+                            .flex_auto(),
                         ),
                 );
             let chat_row = NavRow::render(

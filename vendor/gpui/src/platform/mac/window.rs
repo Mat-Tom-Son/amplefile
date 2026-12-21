@@ -113,6 +113,15 @@ unsafe fn build_classes() {
             let mut decl = ClassDecl::new("GPUIView", class!(NSView)).unwrap();
             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
             unsafe {
+                decl.add_protocol(Protocol::get("NSDraggingSource").unwrap());
+                decl.add_method(
+                    sel!(draggingSession:sourceOperationMaskForDraggingContext:),
+                    source_operation as extern "C" fn(&Object, Sel, id, NSInteger) -> NSDragOperation,
+                );
+                decl.add_method(
+                    sel!(draggingSession:endedAtPoint:operation:),
+                    source_ended as extern "C" fn(&Object, Sel, id, NSPoint, NSDragOperation),
+                );
                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
 
                 decl.add_method(
@@ -672,7 +681,7 @@ impl MacWindow {
             let () = msg_send![
                 native_window,
                 registerForDraggedTypes:
-                    NSArray::arrayWithObject(nil, NSFilenamesPboardType)
+                    NSArray::arrayWithObjects(nil, &[NSFilenamesPboardType, ns_string("public.file-url")])
             ];
             let () = msg_send![
                 native_window,
@@ -953,6 +962,57 @@ impl Drop for MacWindow {
 }
 
 impl PlatformWindow for MacWindow {
+    fn start_file_drag(&self, paths: &[PathBuf], _image: Option<&crate::FileDragImage>) -> bool {
+        use cocoa::appkit::NSEventType;
+
+        let Some(first) = paths.first() else {
+            return false;
+        };
+        if paths.iter().any(|p| !p.is_absolute() || p.to_str().is_none_or(|s| s.contains('\0'))) {
+            return false;
+        }
+        // beginDraggingSession can immediately call into both the source and
+        // destination. Do not hold the window lock across any AppKit calls.
+        let (view, window) = {
+            let state = self.0.lock();
+            (state.native_view.as_ptr(), state.native_window)
+        };
+        unsafe {
+            let app: id = msg_send![class!(NSApplication), sharedApplication];
+            let event: id = msg_send![app, currentEvent];
+            if event == nil || event.eventType() != NSEventType::NSLeftMouseDragged {
+                return false;
+            }
+            let owner: id = msg_send![event, window];
+            if owner != window {
+                return false;
+            }
+            let at: NSPoint = msg_send![view, convertPoint: event.locationInWindow() fromView: nil];
+            let frame = NSRect::new(NSPoint::new(at.x - 16., at.y - 16.), NSSize::new(32., 32.));
+            let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let icon: id = msg_send![workspace, iconForFile: ns_string(first.to_str().unwrap())];
+            let items: id = msg_send![class!(NSMutableArray), arrayWithCapacity: paths.len()];
+            for path in paths {
+                let url: id = msg_send![class!(NSURL), fileURLWithPath: ns_string(path.to_str().unwrap())];
+                if url == nil {
+                    return false;
+                }
+                let item: id = msg_send![class!(NSDraggingItem), alloc];
+                let item: id = msg_send![item, initWithPasteboardWriter: url];
+                if item == nil {
+                    return false;
+                }
+                let _: () = msg_send![item, setDraggingFrame: frame contents: icon];
+                let _: () = msg_send![items, addObject: item];
+                let _: () = msg_send![item, release];
+            }
+            // AppKit owns pointer tracking until source_ended, even on Escape.
+            self.0.lock().synthetic_drag_counter += 1;
+            let session: id = msg_send![view, beginDraggingSessionWithItems: items event: event source: view];
+            session != nil
+        }
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.as_ref().lock().bounds()
     }
@@ -1977,8 +2037,13 @@ extern "C" fn window_did_change_screen(this: &Object, _: Sel, _: id) {
 
 extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id) {
     let window_state = unsafe { get_window_state(this) };
-    let mut lock = window_state.lock();
-    let is_active = unsafe { lock.native_window.isKeyWindow() == YES };
+    // AppKit can synchronously send windowDidResignKey: back through this
+    // delegate during resignKeyWindow. Never hold the state lock across it.
+    let (native_window, executor) = {
+        let state = window_state.lock();
+        (state.native_window, state.executor.clone())
+    };
+    let is_active = unsafe { native_window.isKeyWindow() == YES };
 
     // When opening a pop-up while the application isn't active, Cocoa sends a spurious
     // `windowDidBecomeKey` message to the previous key window even though that window
@@ -1991,13 +2056,10 @@ extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id) 
     // the spurious `becomeKeyWindow` event and helps us work around that bug.
     if selector == sel!(windowDidBecomeKey:) && !is_active {
         unsafe {
-            let _: () = msg_send![lock.native_window, resignKeyWindow];
+            let _: () = msg_send![native_window, resignKeyWindow];
             return;
         }
     }
-
-    let executor = lock.executor.clone();
-    drop(lock);
 
     // When a window becomes active, trigger an immediate synchronous frame request to prevent
     // tab flicker when switching between windows in native tabs mode.
@@ -2364,9 +2426,34 @@ fn screen_point_to_gpui_point(this: &Object, position: NSPoint) -> Point<Pixels>
     point(px(window_x as f32), px(window_y as f32))
 }
 
+// Only offer copies to other applications. Within GPUI the typed drag
+// survives a window boundary, so the application's own drop policy applies.
+extern "C" fn source_operation(_: &Object, _: Sel, _: id, _: NSInteger) -> NSDragOperation {
+    NSDragOperationCopy
+}
+
+extern "C" fn source_ended(this: &Object, _: Sel, _: id, _: NSPoint, _: NSDragOperation) {
+    let state = unsafe { get_window_state(this) };
+    state.lock().external_files_dragged = false;
+    send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Ended));
+}
+
+fn is_local_drag(info: id) -> bool {
+    unsafe {
+        let source: id = msg_send![info, draggingSource];
+        !source.is_null() && {
+            let local: BOOL = msg_send![source, isKindOfClass: VIEW_CLASS];
+            local == YES
+        }
+    }
+}
+
 extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
+    if is_local_drag(dragging_info) {
+        return NSDragOperationCopy;
+    }
     let paths = external_paths_from_event(dragging_info);
     if let Some(event) =
         paths.map(|paths| PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }))
@@ -2391,12 +2478,10 @@ extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDr
     }
 }
 
-extern "C" fn dragging_exited(this: &Object, _: Sel, _: id) {
+extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
     let window_state = unsafe { get_window_state(this) };
-    send_new_event(
-        &window_state,
-        PlatformInput::FileDrop(FileDropEvent::Exited),
-    );
+    let event = if is_local_drag(info) { FileDropEvent::Left } else { FileDropEvent::Exited };
+    send_new_event(&window_state, PlatformInput::FileDrop(event));
     window_state.lock().external_files_dragged = false;
 }
 
@@ -2413,6 +2498,37 @@ extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -
 fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
     let mut paths = SmallVec::new();
     let pasteboard: id = unsafe { msg_send![dragging_info, draggingPasteboard] };
+    // Modern pasteboards can offer one file URL per item without the
+    // legacy filenames property list. Never turn a web URL into a path.
+    unsafe {
+        let items: id = msg_send![pasteboard, pasteboardItems];
+        let file_type = ns_string("public.file-url");
+        if items != nil {
+            for item in items.iter() {
+                let value: id = msg_send![item, stringForType: file_type];
+                if value == nil {
+                    paths.clear();
+                    break;
+                }
+                let url: id = msg_send![class!(NSURL), URLWithString: value];
+                if url == nil {
+                    return None;
+                }
+                let local: BOOL = msg_send![url, isFileURL];
+                if local != YES {
+                    return None;
+                }
+                let path = super::platform::ns_url_to_path(url).ok()?;
+                if !path.is_absolute() {
+                    return None;
+                }
+                paths.push(path);
+            }
+            if !paths.is_empty() {
+                return Some(ExternalPaths::new(paths));
+            }
+        }
+    }
     let filenames = unsafe { NSPasteboard::propertyListForType(pasteboard, NSFilenamesPboardType) };
     if filenames == nil {
         return None;
@@ -2429,6 +2545,7 @@ fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths
 
 extern "C" fn conclude_drag_operation(this: &Object, _: Sel, _: id) {
     let window_state = unsafe { get_window_state(this) };
+    window_state.lock().external_files_dragged = false;
     send_new_event(
         &window_state,
         PlatformInput::FileDrop(FileDropEvent::Exited),

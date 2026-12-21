@@ -107,6 +107,16 @@ pub(super) fn options(
         #[cfg(not(target_os = "linux"))]
         None
     });
+    // Use the same visible menu-bar item for the shortcut and a click.
+    // Fall back to the invoking file window if macOS has hidden the item.
+    #[cfg(target_os = "macos")]
+    let status = if anchor.is_none() {
+        crate::status_item::anchor(cx)
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let cursor = status.as_ref().map(|s| s.point).or(cursor);
     let invoking = source.as_ref().map(|source| source.bounds).or_else(|| {
         if anchor.is_some() {
             return None;
@@ -119,6 +129,8 @@ pub(super) fn options(
                     .ok()
             })
     });
+    #[cfg(target_os = "macos")]
+    let invoking = invoking.filter(|_| status.is_none());
     let nearest = cursor.or_else(|| invoking.map(|bounds| bounds.center()));
     let display = nearest
         .and_then(|near| {
@@ -127,6 +139,10 @@ pub(super) fn options(
                 .find(|display| display.bounds().contains(&near))
         })
         .or_else(|| cx.primary_display());
+    #[cfg(target_os = "macos")]
+    let display = status
+        .and_then(|s| cx.displays().into_iter().find(|d| d.id() == s.display))
+        .or(display);
     let desired = size(AGENT_WIDTH, AGENT_HEIGHT);
     let mut bounds = Bounds::centered(None, desired, cx);
     if let Some(display) = &display {
@@ -153,11 +169,20 @@ pub(super) fn options(
         anchored_popup: source.map(|source| source.popup),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display.map(|display| display.id()),
+        // A Mac popover supplies its own header, including Back.
+        #[cfg(target_os = "macos")]
+        titlebar: None,
+        #[cfg(not(target_os = "macos"))]
         titlebar: Some(TitlebarOptions {
             title: Some("AmpleFile Agent".into()),
             appears_transparent: true,
             ..Default::default()
         }),
+        // NSPanel can take keyboard input from the menu bar while keeping
+        // the person's other windows and full-screen Space in place.
+        #[cfg(target_os = "macos")]
+        kind: WindowKind::PopUp,
+        #[cfg(not(target_os = "macos"))]
         kind: WindowKind::Floating,
         window_decorations: Some(gpui::WindowDecorations::Client),
         is_movable: false,

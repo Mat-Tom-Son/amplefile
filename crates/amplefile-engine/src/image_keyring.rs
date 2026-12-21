@@ -274,27 +274,26 @@ mod native {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use super::*;
     use security_framework::passwords::*;
     const SERVICE: &str = "com.amplefile.ImageProvider";
     pub(super) fn read(account: &str) -> crate::EngineResult<Option<String>> {
         match get_generic_password(SERVICE, account) {
             Ok(data) => String::from_utf8(data)
                 .map(Some)
-                .map_err(|_| io::Error::other("The stored provider key is unreadable.")),
+                .map_err(|_| crate::EngineError::failure("The stored provider key is unreadable.")),
             Err(e) if e.code() == -25300 => Ok(None),
-            Err(_) => Err(io::Error::other(
+            Err(_) => Err(crate::EngineError::failure(
                 "Unlock your login keychain and try again.",
             )),
         }
     }
     pub(super) fn released() -> crate::EngineResult<Option<String>> {
         match get_generic_password("AmpleFile Safe Storage", "AmpleFile") {
-            Ok(data) => String::from_utf8(data)
-                .map(Some)
-                .map_err(|_| io::Error::other("AmpleFile secure storage is unreadable.")),
+            Ok(data) => String::from_utf8(data).map(Some).map_err(|_| {
+                crate::EngineError::failure("AmpleFile secure storage is unreadable.")
+            }),
             Err(e) if e.code() == -25300 => Ok(None),
-            Err(_) => Err(io::Error::other(
+            Err(_) => Err(crate::EngineError::failure(
                 "Unlock your login keychain to restore the AmpleFile connection.",
             )),
         }
@@ -308,7 +307,7 @@ mod native {
             if value.is_none() && e.code() == -25300 {
                 Ok(())
             } else {
-                Err(io::Error::other(
+                Err(crate::EngineError::failure(
                     "Unlock your login keychain and try again.",
                 ))
             }

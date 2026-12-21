@@ -192,6 +192,35 @@ pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     result.map_err(Into::into)
 }
 
+/// Darwin stores extended ACLs separately from POSIX modes and xattrs.
+/// A live descriptor avoids following a replacement name during verification.
+#[cfg(target_os = "macos")]
+pub(crate) fn has_mac_acl(file: impl AsFd) -> io::Result<bool> {
+    use std::{
+        ffi::{c_int, c_void},
+        os::fd::AsRawFd,
+    };
+    unsafe extern "C" {
+        fn acl_get_fd(fd: c_int) -> *mut c_void;
+        fn acl_free(acl: *mut c_void) -> c_int;
+    }
+    // SAFETY: the borrowed descriptor stays open through the system call.
+    let acl = unsafe { acl_get_fd(file.as_fd().as_raw_fd()) };
+    if acl.is_null() {
+        let error = io::Error::last_os_error();
+        // On an open descriptor Darwin returns ENOENT for an absent ACL.
+        // Other errors cannot establish that the access policy is ordinary.
+        return if error.kind() == io::ErrorKind::NotFound {
+            Ok(false)
+        } else {
+            Err(error)
+        };
+    }
+    // SAFETY: acl_get_fd returned an owned, non-null ACL. Release it once.
+    unsafe { acl_free(acl) };
+    Ok(true)
+}
+
 /// macOS device numbers are signed 32-bit values, Linux uses u64.
 pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
     #[cfg(target_os = "macos")]

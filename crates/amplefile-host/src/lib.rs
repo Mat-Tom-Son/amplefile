@@ -319,20 +319,23 @@ impl Server {
                         if let Some(folder) = folder {
                             let _ = amplefile_core::Registry::repair_identity(&self.root, folder);
                         }
-                        let child = match &act {
-                            ConversationAct::Status(Selection::Task(task)) => {
-                                Some((task.clone(), false))
-                            }
+                        let read = match &act {
+                            ConversationAct::Status(Selection::Task(_)) => Some(false),
                             ConversationAct::Result {
-                                selection: Selection::Task(task),
+                                selection: Selection::Task(_),
                                 ..
-                            } => Some((task.clone(), true)),
+                            } => Some(true),
                             _ => None,
                         };
                         let data = self.conversation(id, folder, act, surface)?;
-                        if let (Some(task), Some((child, result))) = (task, child) {
+                        // A wait follows the original task through handoffs and
+                        // answers. Acknowledge exactly the turn returned to this
+                        // reader, even if the request advances again meanwhile.
+                        if let (Some(reader), Some(result)) = (task, read)
+                            && let Some(child) = data["task"]["taskId"].as_str()
+                        {
                             self.engine
-                                .note_child_read(&task.to_string(), &child, result)?;
+                                .note_child_read(&reader.to_string(), child, result)?;
                         }
                         Ok(data)
                     },
@@ -863,7 +866,6 @@ impl Server {
         deadline: Instant,
         window_only: bool,
     ) -> crate::HostResult<()> {
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let lane = if window_only {
             &self.window
         } else {
@@ -873,6 +875,9 @@ impl Server {
             Ok((request, _reservation)) => self.dispatch(request, window_only),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
+        // On Darwin the client may already have closed its reply socket.
+        // A complete, authenticated Agent handoff still needs dispatch.
+        stream.set_write_timeout(Some(IO_TIMEOUT))?;
         wire::write_response(stream, &reply)
     }
 

@@ -37,10 +37,11 @@ findings placeholder and loads the remaining declarations normally.
 
 
 The Rust preview runs Automations in its Engine while its preview session is
-open, including after the last file window closes. On Linux the Engine
-listens for logind’s sleep and wake signals. Its periodic check can also
-detect a missed wake signal by comparing the suspend-inclusive clock with
-the monotonic clock.
+open, including after the last file window closes. On macOS the Engine
+detects sleep gaps when it next checks the clocks. It compares elapsed
+time including sleep with elapsed time awake. Changing the time of day
+does not trigger this check. On Linux the Engine listens for logind’s
+sleep and wake signals and uses the clock comparison as a fallback.
 [Preview lifecycle](native-rust.md#build-and-open-a-folder)
 
 ## The rule this design enforces
@@ -294,7 +295,11 @@ claim `{occurrenceId, slotAt, consumedAt, runId}`, then begins hop 1. That
 claim moves the automation to `completed`; success, failure, Stop, or
 interruption do not re-arm it. Startup reconciles a crash between acceptance
 and claim by consuming the same deterministic occurrence and recording the run
-interrupted. Completed records stay visible until a person deletes them.
+interrupted. The scheduled run carries its occurrence id. When it settles,
+the Automation's `completed` receipt links that occurrence to its scheduled
+run. The native Engine repairs a missing completion receipt on restart
+without dispatching the steps again. Completed records stay visible until
+a person deletes them.
 
 **Manual run-now** (`amplefile automations run`) is a direct verb: available
 for every *enabled* automation, receipted, never a schedule mutation. It
@@ -434,6 +439,10 @@ accepted — an unknown placeholder is a declaration error refused when the
 automation is enabled, so it can never appear as an empty sentence in a message
 a Worker already received.
 
+The native preview keeps a saved declaration with a missing step id in
+`{{steps.createdFiles}}` readable. It refuses the run before the first step.
+Use the id of an earlier Chat step, as in `{{steps.prepare.createdFiles}}`.
+
 | Placeholder | Filled in from | Declaration rule |
 |---|---|---|
 | `{{trigger.summary}}` | The run's own cause, in one sentence (a catch-up says so) | Valid with every trigger |
@@ -466,6 +475,11 @@ such as `.amplefile/` and `.pi/` from their file selection. Fail-closed edges: a
 filter-matching file the capture skipped (oversized or unreadable), fails the
 hop with a typed error naming the gap — a partial handoff is never silently
 delivered.
+
+The `createdFiles` placeholder lists the Chat step's whole recorded diff.
+A files step's extension filter applies only to the copy. For example, if a
+Worker saves a script in `.worker/` and a CSV at the top level, both names
+can appear in the placeholder even when the copy selects only CSV files.
 
 Determinism covers **selection, not content**. The copied bytes are whatever
 the chat step's turn wrote — model output, steered by the fixed message and by
@@ -548,6 +562,11 @@ hop: source and destination Connected Folder ids, resolved and copied paths
 with collision renames, counts, restore-point id). The run's terminal record
 names the trigger cause exactly — scheduled slot, folder change, or run-now
 request id — plus the declaration digest in force.
+
+The native Engine records the Connected Folder ids when a step starts.
+Even if a Worker stops, fails or asks a question, its receipt keeps the
+Chat reference and any available pair of History checkpoints. Only a
+successful Chat step can supply files to a later step.
 
 **Failure.** A failed hop — including a chat step whose Worker reported
 `failed` — fails the run; later hops are recorded `skipped` with the failing

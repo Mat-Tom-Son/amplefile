@@ -23,6 +23,8 @@ const SETUP: Duration = Duration::from_secs(30);
 
 pub(crate) struct Wire {
     child: Child,
+    #[cfg(target_os = "macos")]
+    owner_pipe: Option<crate::mac_owner::OwnerPipe>,
     input: Option<SyncSender<Vec<u8>>>,
     output: Receiver<io::Result<Value>>,
     cancelled: Arc<AtomicBool>,
@@ -80,6 +82,8 @@ impl Wire {
         let (lines, received) = mpsc::sync_channel(16);
         let wire = Self {
             child,
+            #[cfg(target_os = "macos")]
+            owner_pipe: None,
             input: Some(tx),
             output: received,
             cancelled,
@@ -92,6 +96,13 @@ impl Wire {
             steering: None,
             external_turn: None,
             acp_compaction: None,
+        };
+        #[cfg(target_os = "macos")]
+        let wire = {
+            // The Wire now owns shutdown even if the monitor cannot start.
+            let mut wire = wire;
+            wire.owner_pipe = Some(crate::mac_owner::OwnerPipe::attach(&wire.child)?);
+            wire
         };
         std::thread::Builder::new()
             .name("harness-stdin".into())
@@ -112,7 +123,7 @@ impl Wire {
                 let mut reader = BufReader::new(output);
                 let mut line = Vec::new();
                 loop {
-                    let message = match read_line(&mut reader, &mut line) {
+                    let message = match read_turn_line(&mut reader, &mut line) {
                         Ok(false) => break,
                         Ok(true) if line.iter().all(u8::is_ascii_whitespace) => {
                             line.clear();
@@ -486,6 +497,39 @@ impl Drop for Wire {
         let _ = self.child.wait();
     }
 }
+/// Model events and MCP calls can include an entire editable value as well
+/// as its expected result. Keep sign-in and stored Chat budgets independent.
+pub(crate) fn read_turn_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+) -> crate::EngineResult<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        if line.is_empty() && line.capacity() > MAX_LINE {
+            *line = Vec::new();
+        }
+        Ok(reader.read_until(b'\n', line)? != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    read_line(reader, line)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn large_turn_frame_keeps_next_event_separate_and_login_stays_bounded() {
+    let mut frames = vec![b'a'; MAX_LINE + 1];
+    frames.extend_from_slice(b"\n{}\n");
+    let mut input = frames.as_slice();
+    let mut line = Vec::new();
+    assert!(read_turn_line(&mut input, &mut line).unwrap());
+    assert_eq!(line.len(), MAX_LINE + 2);
+    line.clear();
+    assert!(read_turn_line(&mut input, &mut line).unwrap());
+    assert_eq!(line, b"{}\n");
+    assert!(!read_turn_line(&mut input, &mut line).unwrap());
+    assert!(read_line(&mut frames.as_slice(), &mut Vec::new()).is_err());
+}
+
 pub(crate) fn read_line(
     reader: &mut impl BufRead,
     line: &mut Vec<u8>,
@@ -540,6 +584,7 @@ pub(crate) struct Sink<'a> {
     reply_len: usize,
     thought: Option<(String, Instant, String)>,
     next_thought: usize,
+    tool_starts: std::collections::HashMap<String, Instant>,
     picture_calls: std::collections::HashMap<String, String>,
 }
 fn copilot_instructions_token(record: &TurnRecord, session: &str, instructions: &str) -> [u8; 32] {
@@ -739,6 +784,7 @@ impl Sink<'_> {
         status: &str,
         detail: Option<&str>,
         paths: impl Iterator<Item = impl AsRef<str>>,
+        duration_ms: Option<u64>,
     ) -> crate::EngineResult<()> {
         let paths = paths
             .filter_map(|path| {
@@ -747,7 +793,7 @@ impl Sink<'_> {
             })
             .take(32)
             .collect();
-        self.tool_activity(id, name, status, detail, paths, None)
+        self.tool_activity(id, name, status, detail, paths, duration_ms)
     }
 
     pub fn thought(&mut self, delta: &str) -> crate::EngineResult<()> {
@@ -798,6 +844,19 @@ impl Sink<'_> {
         if id.is_empty() || id.len() > 1024 {
             return Ok(());
         }
+        // Claude Code, Pi and ACP normally send separate start and finish
+        // events without a duration. Prefer a provider's own timing when given.
+        let duration_ms = if status == "running" {
+            if name != "Thinking" && self.tool_starts.len() < 128 {
+                self.tool_starts
+                    .entry(id.to_owned())
+                    .or_insert_with(Instant::now);
+            }
+            duration_ms
+        } else {
+            let began = self.tool_starts.remove(id);
+            duration_ms.or_else(|| began.map(|start| start.elapsed().as_millis() as u64))
+        };
         if status != "running"
             && let Some(paths) = self.files.settle(id)
             && status == "succeeded"
@@ -901,6 +960,21 @@ impl Sink<'_> {
         }
         Ok(())
     }
+    pub fn tool_count(&self) -> usize {
+        crate::lock(&self.engine.inner.state)
+            .active
+            .get(&self.id)
+            .map_or(0, |active| active.record.tools.len())
+    }
+
+    pub fn reply_segments(
+        &self,
+        segments: Vec<crate::protocol::ReplySegment>,
+    ) -> crate::EngineResult<()> {
+        self.engine
+            .update(self.id, false, |record| record.reply_segments = segments)
+    }
+
     pub fn usage(&self, usage: Option<crate::TurnUsage>) -> crate::EngineResult<()> {
         if usage.is_some() {
             self.engine.update(self.id, false, |r| r.usage = usage)?;
@@ -914,6 +988,7 @@ impl Sink<'_> {
         self.reply_len = text.len();
         let save = self.checkpoint_due();
         self.engine.update(self.id, save, |r| {
+            r.reply_segments.clear();
             r.reply.clear();
             r.reply.push_str(text);
         })
@@ -962,9 +1037,9 @@ pub(crate) fn run(
     }
     let tool_server = crate::tool_server::ToolServer::for_turn(engine, &prepared);
     if tool_server.is_some() && !prepared.compaction {
-        let prefix = crate::harness_tool::call_prefix(prepared.request.id);
+        let guide = crate::harness_tool::call_guide(prepared.request.id);
         prepared.request.prompt = format!(
-            "Start amplefileCall at \"{prefix}000001\" this turn. Increment the final six digits for each new AmpleFile tool call. Retry with the same UUID. For collaboration actions it is also the receipt ID.\n\n{}",
+            "{guide} For collaboration actions it is also the receipt ID.\n\n{}",
             prepared.request.prompt
         );
     }
@@ -976,6 +1051,7 @@ pub(crate) fn run(
         reply_len: 0,
         thought: None,
         next_thought: 0,
+        tool_starts: Default::default(),
         picture_calls: Default::default(),
         cwd: &record.request.cwd,
         files: Default::default(),
@@ -1032,15 +1108,16 @@ pub(crate) fn run(
                 .map(Into::into)
                 .collect();
             args.push(path.into_os_string());
-            args.extend(
-                ["--no-extensions", "--no-skills", "--no-prompt-templates"]
-                    .into_iter()
-                    .map(OsString::from),
-            );
+            // Only an admitted Chat gets Pi's own Skills and Extensions.
+            // Keep compaction, probes and other maintenance work isolated.
+            if tool_server.is_none() || record.compaction {
+                args.extend(["--no-extensions".into(), "--no-skills".into()]);
+            }
+            args.push("--no-prompt-templates".into());
             if let Some(level) = &record.thinking {
                 args.extend(["--thinking".into(), level.into()]);
             }
-            if let Some(model) = &request.model {
+            if let Some(model) = request.model.as_deref().filter(|model| *model != "default") {
                 args.extend(["--model".into(), model.into()]);
             }
             args
@@ -1104,6 +1181,12 @@ pub(crate) fn run(
         args.extend(["--extension".into(), extension.into_os_string()]);
         command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
         command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
+        // prepare_prompt revalidated the exact registration and portable ID.
+        // Do not inherit a parent turn's project scope.
+        command.env_remove("AMPLEFILE_PI_CONNECTED_FOLDER");
+        if record.connected_folder_id.is_some() && !record.is_agent && !record.compaction {
+            command.env("AMPLEFILE_PI_CONNECTED_FOLDER", &request.cwd);
+        }
     }
     let claude_login = (request.harness == Harness::ClaudeCode)
         .then(|| engine.claude_turn_login())

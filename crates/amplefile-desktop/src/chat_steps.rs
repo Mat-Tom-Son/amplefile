@@ -30,6 +30,9 @@ enum Action {
     Command,
     Search,
     Picture,
+    ChatReport,
+    Checklist,
+    Delegate,
     Other,
 }
 
@@ -42,6 +45,9 @@ impl Action {
             "bash" | "command" | "commandexecution" | "shell" | "executing" => Self::Command,
             "grep" | "find" | "search" | "websearch" | "glob" => Self::Search,
             "generate_image" => Self::Picture,
+            "agent" | "task" => Self::Delegate,
+            "chat_report" | "mcp__amplefile__chat_report" => Self::ChatReport,
+            "checklist" | "mcp__amplefile__checklist" => Self::Checklist,
             _ => Self::Other,
         }
     }
@@ -51,7 +57,8 @@ impl Action {
             Self::Write | Self::Edit => "documents",
             Self::Command => "terminal",
             Self::Search => "search",
-            Self::Picture | Self::Other => "wrench",
+            Self::Delegate => "chat",
+            Self::Picture | Self::ChatReport | Self::Checklist | Self::Other => "wrench",
         }
     }
 
@@ -73,6 +80,13 @@ impl Action {
             (Self::Search, false, _) => "Searched".into(),
             (Self::Picture, true, _) => "Using Generate Image".into(),
             (Self::Picture, false, _) => "Used Generate Image".into(),
+            (Self::ChatReport, true, _) => "Using Chat Report".into(),
+            (Self::ChatReport, false, _) => "Used Chat Report".into(),
+            (Self::Checklist, true, _) => "Using Checklist".into(),
+            (Self::Checklist, false, _) => "Used Checklist".into(),
+            (Self::Delegate, true, _) => "Starting a child Chat".into(),
+            (Self::Delegate, false, 1) => "Started a child Chat".into(),
+            (Self::Delegate, false, n) => format!("Started {n} child Chats"),
             (Self::Other, true, _) => "Using a tool".into(),
             (Self::Other, false, 1) => "Used a tool".into(),
             (Self::Other, false, n) => format!("Used {n} tools"),
@@ -93,6 +107,97 @@ enum Trail {
     Saved { has_reply: bool },
 }
 
+#[derive(Default)]
+pub(super) struct SavedReply<'a> {
+    pub text: &'a str,
+    progress: Vec<(u64, &'a str)>,
+}
+
+pub(super) fn saved_reply(message: &ChatMessage) -> SavedReply<'_> {
+    let text = crate::chat_interruptions::saved_reply_text(message);
+    if message.role == "assistant"
+        && let Some(presentation) = message.details.get("assistantPresentation")
+        && let Some(parts) = split_reply(text, presentation)
+    {
+        return parts;
+    }
+    SavedReply {
+        text,
+        progress: Vec::new(),
+    }
+}
+
+// Portable offsets are UTF-16 code units. Only fold progress when every
+// non-whitespace character is accounted for and the final answer is intact.
+fn split_reply<'a>(text: &'a str, presentation: &serde_json::Value) -> Option<SavedReply<'a>> {
+    if presentation["version"] != 1 || presentation["truncated"] != false {
+        return None;
+    }
+    let segments = presentation["segments"].as_array()?;
+    if !(2..=256).contains(&segments.len()) {
+        return None;
+    }
+    let mut parts = SavedReply::default();
+    let mut chars = text.chars();
+    let mut offset = 0;
+    let mut take_to = |target: u64| {
+        let rest = chars.as_str();
+        while offset < target {
+            offset += chars.next()?.len_utf16() as u64;
+        }
+        (offset == target).then(|| &rest[..rest.len() - chars.as_str().len()])
+    };
+    for (index, segment) in segments.iter().enumerate() {
+        if !take_to(segment["start"].as_u64()?)?.trim().is_empty() {
+            return None;
+        }
+        let body = take_to(segment["end"].as_u64()?)?;
+        if body.trim().is_empty() {
+            return None;
+        }
+        match (segment["kind"].as_str()?, index + 1 == segments.len()) {
+            ("progress", false) => parts
+                .progress
+                .push((segment["order"].as_u64().unwrap_or(index as u64), body)),
+            ("final", true) => parts.text = body,
+            _ => return None,
+        }
+    }
+    chars.as_str().trim().is_empty().then_some(parts)
+}
+
+#[cfg(test)]
+#[test]
+fn saved_progress_requires_a_complete_utf16_presentation() {
+    let mut message = ChatMessage::turn("test".into(), "assistant", "📚\n\nDone.".into(), 0);
+    let presentation = serde_json::json!({"version":1,"truncated":false,"segments":[
+        {"start":0,"end":2,"kind":"progress","order":0},
+        {"start":4,"end":9,"kind":"final","order":2}
+    ]});
+    assert_eq!(saved_reply(&message).text, message.content);
+    message
+        .details
+        .insert("assistantPresentation".into(), presentation.clone());
+    let reply = saved_reply(&message);
+    assert_eq!(reply.text, "Done.");
+    assert_eq!(reply.progress, vec![(0, "📚")]);
+    for (key, value) in [
+        ("/segments/0/end", serde_json::json!(1)),
+        ("/segments/1/start", serde_json::json!(5)),
+        ("/segments/1/end", serde_json::json!(8)),
+        ("/segments/1/kind", serde_json::json!("progress")),
+        ("/truncated", serde_json::json!(true)),
+    ] {
+        let mut invalid = presentation.clone();
+        *invalid.pointer_mut(key).unwrap() = value;
+        assert!(split_reply(&message.content, &invalid).is_none());
+    }
+    assert_eq!(
+        Action::from_tool("chat_report").words(false, 1),
+        "Used Chat Report"
+    );
+}
+
 struct Step<'a> {
     id: Option<&'a str>,
     name: &'a str,
@@ -107,6 +212,35 @@ struct Step<'a> {
 impl Step<'_> {
     fn running(&self) -> bool {
         matches!(self.status, "running" | "start" | "delta")
+    }
+
+    fn failed(&self) -> bool {
+        matches!(self.status, "error" | "failed")
+    }
+
+    fn title(&self) -> String {
+        if self.failed()
+            && self.recorded_title.is_none()
+            && Action::from_tool(self.name) == Action::Command
+        {
+            return self
+                .detail
+                .and_then(|s| s.lines().next())
+                .filter(|s| !s.is_empty())
+                .map_or_else(
+                    || "Command failed".into(),
+                    |line| format!("Failed to run {line}"),
+                );
+        }
+        let label = self
+            .recorded_title
+            .map_or_else(|| self.words(), str::to_owned);
+        // Put the outcome before long arguments so it stays visible.
+        match self.status {
+            "error" | "failed" => format!("Failed · {label}"),
+            "interrupted" => format!("Stopped · {label}"),
+            _ => label,
+        }
     }
 
     fn recorded_path(&self) -> Option<&str> {
@@ -138,7 +272,7 @@ impl Step<'_> {
         }
         let action = Action::from_tool(self.name);
         let running = self.running();
-        let mut label = if let Some(file) = self.recorded_file() {
+        if let Some(file) = self.recorded_file() {
             let verb = match (action, running) {
                 (Action::Read, true) => "Reading",
                 (Action::Read, false) => "Read",
@@ -160,13 +294,7 @@ impl Step<'_> {
             )
         } else {
             action.words(running, 1)
-        };
-        match self.status {
-            "error" | "failed" => label.push_str(" · Failed"),
-            "interrupted" => label.push_str(" · Stopped"),
-            _ => {}
         }
-        label
     }
 }
 
@@ -211,14 +339,12 @@ fn saved_summary(steps: &[Step<'_>]) -> String {
     let mut tools = steps.iter().filter(|step| step.kind == StepKind::Tool);
     if let Some(first) = tools.next() {
         if tools.next().is_none() {
-            return first
-                .recorded_title
-                .map_or_else(|| first.words(), str::to_owned);
+            return first.title();
         }
         if steps
             .iter()
             .filter(|step| step.kind == StepKind::Tool)
-            .all(|step| step.recorded_title.is_some())
+            .all(|step| step.recorded_title.is_some() && !step.failed())
         {
             return format!("{} Steps", steps.len());
         }
@@ -312,11 +438,21 @@ impl FileManager {
         Some(trail)
     }
 
-    pub(super) fn saved_steps(&self, message: &ChatMessage, cx: &Context<Self>) -> Option<Div> {
-        let rows = message.details.get("workTrail")?.as_array()?;
-        let steps = rows
+    pub(super) fn saved_steps(
+        &self,
+        message: &ChatMessage,
+        reply: SavedReply<'_>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let rows = message
+            .details
+            .get("workTrail")
+            .and_then(|v| v.as_array())
+            .map_or(&[][..], Vec::as_slice);
+        let mut ordered = rows
             .iter()
-            .filter_map(|row| {
+            .enumerate()
+            .filter_map(|(index, row)| {
                 let kind = match row["kind"].as_str()? {
                     "tool" => StepKind::Tool,
                     "thinking" => StepKind::Thought,
@@ -345,22 +481,47 @@ impl FileManager {
                 {
                     return None;
                 }
-                Some(Step {
-                    id: row["id"].as_str(),
-                    name: row["toolName"].as_str().unwrap_or(""),
-                    detail,
-                    status: phase,
-                    kind,
-                    recorded_title: row["recordedTitle"].as_str(),
-                    duration_ms,
-                    paths: row["paths"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str())
-                        .collect(),
-                })
+                Some((
+                    row["order"].as_u64().unwrap_or(index as u64),
+                    Step {
+                        id: row["id"].as_str(),
+                        name: row["toolName"].as_str().unwrap_or(""),
+                        detail,
+                        status: phase,
+                        kind,
+                        recorded_title: row["recordedTitle"].as_str(),
+                        duration_ms,
+                        paths: row["paths"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v.as_str())
+                            .collect(),
+                    },
+                ))
             })
+            .collect::<Vec<_>>();
+        if !reply.progress.is_empty() {
+            ordered.extend(reply.progress.into_iter().map(|(order, text)| {
+                (
+                    order,
+                    Step {
+                        id: None,
+                        name: "",
+                        detail: Some(text),
+                        status: "complete",
+                        kind: StepKind::Progress,
+                        recorded_title: None,
+                        duration_ms: None,
+                        paths: Vec::new(),
+                    },
+                )
+            }));
+            ordered.sort_by_key(|(order, _)| *order);
+        }
+        let steps = ordered
+            .into_iter()
+            .map(|(_, step)| step)
             .collect::<Vec<_>>();
         self.step_rows(
             &message.id,
@@ -392,7 +553,11 @@ impl FileManager {
                 } else {
                     StepKind::Tool
                 },
-                recorded_title: None,
+                recorded_title: (turn.interaction.is_some()
+                    && turn.native_question.is_some()
+                    && matches!(tool.status.as_str(), "running" | "start" | "delta")
+                    && matches!(tool.name.as_str(), "Agent" | "Task"))
+                .then_some("Waiting for an answer"),
                 duration_ms: tool.duration_ms,
                 paths: tool.paths.iter().map(String::as_str).collect(),
             })
@@ -403,7 +568,7 @@ impl FileManager {
             &message,
             &steps,
             Trail::Current {
-                working: busy && turn.reply.is_empty(),
+                working: busy && turn.reply.is_empty() && turn.interaction.is_none(),
             },
             cx,
         )
@@ -496,19 +661,24 @@ impl FileManager {
                     }
                     .into_any_element()
                 } else {
-                    WorkSteps::label(ui, text).into_any_element()
+                    WorkSteps::label(ui, text)
+                        .when(step.failed(), |line| line.text_color(ui.palette.danger))
+                        .when(step.kind == StepKind::Thought, |line| {
+                            line.text_color(ui.palette.muted)
+                        })
+                        .into_any_element()
                 }
             };
             let mut item = div().flex().items_center().flex_wrap().gap(SPACE_6);
             let mut expanded_detail = None;
-            let label = step
-                .recorded_title
-                .map_or_else(|| step.words(), str::to_owned);
+            let label = step.title();
             let detail = step
                 .detail
                 .filter(|detail| !detail.is_empty() && step.recorded_path() != Some(*detail));
-            let read_file =
-                Action::from_tool(step.name) == Action::Read && step.recorded_path().is_some();
+            let read_file = Action::from_tool(step.name) == Action::Read
+                && step.recorded_path().is_some()
+                && !step.failed()
+                && step.status != "interrupted";
             let folder = self.nav.folder.as_ref();
             let files = step
                 .paths
@@ -516,7 +686,7 @@ impl FileManager {
                 .copied()
                 .chain(step.recorded_path().filter(|_| step.paths.is_empty()))
                 .filter_map(|path| rooted_work_file(folder?, path));
-            let mut file_links = div().flex().flex_wrap().gap(SPACE_4);
+            let mut file_links = div().flex().flex_wrap().min_w_0().max_w_full().gap(SPACE_4);
             let mut has_links = false;
             for (index, file) in files.enumerate() {
                 has_links = true;
@@ -525,7 +695,12 @@ impl FileManager {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(&file.path);
-                let title = if !read_file && detail.is_none() && step.recorded_path().is_some() {
+                let title = if !read_file
+                    && !step.failed()
+                    && step.status != "interrupted"
+                    && detail.is_none()
+                    && step.recorded_path().is_some()
+                {
                     label.clone()
                 } else {
                     title.to_owned()
@@ -559,22 +734,30 @@ impl FileManager {
                     if open {
                         "Thought".into()
                     } else {
-                        format!("Thought {}", thought_preview(detail))
+                        format!("Thought · {}", thought_preview(detail))
                     }
                 } else {
                     label
                 };
+                let id = SharedString::from(key.clone());
+                let disclosure = crate::motion::chat::StepChevron {
+                    id: SharedString::from(format!("{key}-chevron")).into(),
+                    open,
+                    duration: 180,
+                };
+                let toggle = key.clone();
                 item = item.child(
-                    Button::new(SharedString::from(key.to_owned()))
-                        .compact()
-                        .ghost()
-                        .accessible_as(accesskit::Role::Button, label.clone())
-                        .accessible_properties(move |node| node.set_expanded(open))
-                        .child(step_label(label))
-                        .on_click(cx.listener({
-                            let key = key.to_owned();
-                            move |v, _, _, cx| v.toggle_step(&key, cx)
-                        })),
+                    crate::semantics::Description::new(
+                        id.clone(),
+                        accesskit::Role::Button,
+                        label.clone(),
+                    )
+                    .properties(move |node| node.set_expanded(open))
+                    .press(
+                        WorkSteps::disclosure(ui, id, step_label(label), disclosure),
+                        cx.listener(move |v, _, _, cx| v.toggle_step(&toggle, cx)),
+                    )
+                    .inset_focus(),
                 );
                 if open {
                     let heading = match Action::from_tool(step.name) {
@@ -586,8 +769,9 @@ impl FileManager {
                         div()
                             .flex()
                             .flex_col()
+                            .mt(SPACE_4)
                             .gap(SPACE_4)
-                            .p(SPACE_6)
+                            .p(SPACE_8)
                             .rounded(RADIUS_SMALL)
                             .bg(rgb(Color::Button))
                             .children(heading.map(|heading| {
@@ -615,7 +799,11 @@ impl FileManager {
                     step_label(verb.into()),
                 );
                 item = item.child(verb);
-            } else if !has_links || step.recorded_path().is_none() {
+            } else if !has_links
+                || step.recorded_path().is_none()
+                || step.failed()
+                || step.status == "interrupted"
+            {
                 item = item.child(crate::semantics::text(
                     SharedString::from(key.to_owned()),
                     label.clone(),
@@ -690,7 +878,12 @@ pub(super) struct ReplyFile {
 }
 
 impl FileManager {
-    pub(super) fn reply_files(&mut self, index: usize, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn reply_files(
+        &mut self,
+        index: usize,
+        available: gpui::Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let folder = self.nav.folder.as_ref()?;
         let message = self.chat.messages.get(index)?;
         let trail = message.details.get("workTrail")?.as_array()?;
@@ -766,44 +959,30 @@ impl FileManager {
         let all = self.chat.expanded_steps.contains(&key);
         let label = if all { "Show Less" } else { "Show All" };
         let list = crate::views::column()
-            .gap(SPACE_4)
-            .child(caption("Files from this reply"))
+            .mt(SPACE_10)
+            .w_full()
+            .min_w_0()
+            .gap(SPACE_6)
+            .when(files.len() > 1, |list| {
+                list.child(caption("Files from this reply"))
+            })
             .children(
                 files
                     .iter()
                     .take(if all { files.len() } else { 5 })
                     .enumerate()
                     .map(|(i, entry)| {
-                        let file = entry.file.clone();
-                        let path = Path::new(&file.path);
-                        let name = path
-                            .file_name()
-                            .and_then(|name| name.to_str())
-                            .unwrap_or(&file.path);
                         let action = if entry.action == Action::Write {
                             "Saved"
                         } else {
                             "Edited"
                         };
-                        Button::new((SharedString::from(key.clone()), i))
-                            .feedback_timing(110, crate::motion::ease)
-                            .ghost()
-                            .compact()
-                            .accessible_as(
-                                accesskit::Role::Button,
-                                format!("{action} {name}, {}", file.connected_folder_name),
-                            )
-                            .tooltip(folder.root.join(path).display().to_string())
-                            .child(
-                                caption(format!(
-                                    "{action} {name} · {}",
-                                    file.connected_folder_name
-                                ))
-                                .truncate(),
-                            )
-                            .on_click(
-                                cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
-                            )
+                        self.work_file_button(
+                            (SharedString::from(key.clone()), i),
+                            entry.file.clone(),
+                            Some((action, available)),
+                            cx,
+                        )
                     }),
             )
             .when(files.len() > 5, |list| {

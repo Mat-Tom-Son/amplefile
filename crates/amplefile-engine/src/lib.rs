@@ -48,6 +48,8 @@ pub use generated_image::{
 };
 pub use image_provider::ImageModelChoice;
 mod installed;
+#[cfg(target_os = "macos")]
+mod mac_owner;
 mod pi_extension;
 mod probe;
 mod process;
@@ -144,6 +146,8 @@ pub struct TurnRecord {
     pub request: TurnRequest,
     pub status: TurnStatus,
     pub reply: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reply_segments: Vec<protocol::ReplySegment>,
     pub error: Option<String>,
     pub started_at_ms: u64,
     pub ended_at_ms: Option<u64>,
@@ -530,11 +534,12 @@ impl Engine {
                 format!("{} is unavailable.", request.harness.label()),
             )
         })?;
-        let connected_folder_id = if is_agent {
+        let connected_folder = if is_agent {
             None
         } else {
-            self.inner.store.folder_id(&request.cwd)?
+            self.inner.store.connected_folder(&request.cwd)?
         };
+        let connected_folder_id = connected_folder.as_ref().map(|folder| folder.id.clone());
         if expected.is_some() && expected != connected_folder_id.as_deref() {
             return Err(invalid("The Connected Folder registration has changed.").into());
         }
@@ -641,6 +646,7 @@ impl Engine {
             session_id,
             status: TurnStatus::Running,
             reply: String::new(),
+            reply_segments: Vec::new(),
             error: None,
             started_at_ms: now(),
             ended_at_ms: None,
@@ -649,7 +655,11 @@ impl Engine {
             id: record.request.id,
             connected_folder_id: record.connected_folder_id.clone(),
         });
-        let admitted = self.admit_turn(&mut record, &admission);
+        let admitted = self.admit_turn(
+            &mut record,
+            &admission,
+            connected_folder.map(|folder| folder.name),
+        );
         let mut state = lock(&self.inner.state);
         state.admitting = None;
         self.inner.drained.notify_all();
@@ -723,9 +733,11 @@ impl Engine {
         &self,
         record: &mut TurnRecord,
         admission: &Admission<'_>,
+        connected_folder_name: Option<String>,
     ) -> crate::EngineResult<bool> {
         if !record.compaction && (record.is_agent || record.connected_folder_id.is_some()) {
-            record.request_id = Some(lock(&self.inner.graph).begin(record, admission)?);
+            record.request_id =
+                Some(lock(&self.inner.graph).begin(record, admission, connected_folder_name)?);
         }
         self.inner.store.admit(record)?;
         if let Err(error) = self.inner.store.deliver(record, false) {
@@ -998,9 +1010,9 @@ impl Engine {
             self.follow(id);
             if !asking
                 && record.status == TurnStatus::Succeeded
-                && record.connected_folder_id.is_some()
+                && (record.is_agent || record.connected_folder_id.is_some())
             {
-                // Metadata is best effort and independent of the persisted Worker result.
+                // Metadata is best effort and independent of the persisted result.
                 let _ = self.generate_chat_title(record);
             }
         }

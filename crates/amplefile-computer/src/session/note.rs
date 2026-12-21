@@ -53,11 +53,13 @@ impl WindowNote {
         let pairing = match look["window"]["metadata"]["pairing"]["confidence"].as_str() {
             Some("exact") => "exact",
             Some("high") => "high",
+            None if cfg!(target_os = "macos") => "",
             _ => "low",
         };
         let mut regions: Vec<_> = nodes
             .iter()
             .filter(|node| node.parent == Some(0) || nodes.len() == 1)
+            .filter(|node| !cfg!(target_os = "macos") || !node.picture_only)
             .map(|node| Region {
                 key: region_key(node),
                 label: normalized_label(node),
@@ -122,11 +124,15 @@ impl WindowNote {
 
     pub(super) fn render(&self, window: &Window) -> String {
         let title: String = window.title.chars().take(512).collect();
+        let pairing = if cfg!(target_os = "macos") && self.pairing.is_empty() {
+            String::new()
+        } else {
+            format!("pairing {}, ", self.pairing)
+        };
         let mut text = format!(
-            "note {} {} (pairing {}, looked just now)",
+            "note {} {} ({pairing}looked just now)",
             window.id,
-            json!(title),
-            self.pairing,
+            json!(title)
         );
         for region in self.regions.iter().take(64) {
             let label: String = region.label.chars().take(512).collect();
@@ -184,7 +190,11 @@ mod tests {
         };
         assert_eq!(
             WindowNote::observe(&nodes, &json!({"window":{"windowId":11}}), None).render(&root),
-            "note @r1 \"Fixture\" (pairing low, looked just now)\n  document tools seen",
+            if cfg!(target_os = "macos") {
+                "note @r1 \"Fixture\" (looked just now)\n  document tools seen"
+            } else {
+                "note @r1 \"Fixture\" (pairing low, looked just now)\n  document tools seen"
+            },
         );
         let note = WindowNote::observe(&nodes, &look, None);
         let capture = Capture {
@@ -195,19 +205,29 @@ mod tests {
             nodes,
             epoch: 0,
             time: std::time::Instant::now(),
+            #[cfg(target_os = "macos")]
+            mode: crate::session::ObservationMode::Fused,
             image_size: None,
             text_search_allowed: false,
             last_element_id: 3,
         };
         let search = |text, escalated| capture.search(&json!({"text":text}), escalated);
+        let actions = if cfg!(target_os = "macos") {
+            " {press}"
+        } else {
+            ""
+        };
         assert_eq!(
             search("Save", false)?["content"][0]["text"],
-            concat!(
-                "note @r1 \"Fixture\" (pairing exact, looked just now)\n",
-                "  document tools seen\n\n",
-                "Found 1 outline match; returned 1.\n",
-                "@e3 AXButton \"Save\" [exact]\n",
-                "  path: AXWindow \"Fixture\" ▸ AXGroup \"Document Tools\" ▸ AXButton \"Save\"",
+            format!(
+                concat!(
+                    "note @r1 \"Fixture\" (pairing exact, looked just now)\n",
+                    "  document tools seen\n\n",
+                    "Found 1 outline match; returned 1.\n",
+                    "@e3 AXButton \"Save\" [exact]{}\n",
+                    "  path: AXWindow \"Fixture\" ▸ AXGroup \"Document Tools\" ▸ AXButton \"Save\"",
+                ),
+                actions
             )
         );
         assert_eq!(

@@ -1709,6 +1709,14 @@ impl Interactivity {
                     }
                     if let Some(active_tooltip) = element_state.active_tooltip.as_ref() {
                         if self.tooltip_builder.is_some() {
+                            // A scroll, key press or layout change can move a row without
+                            // a mouse-move event. The delayed tooltip captured old bounds.
+                            let pointer = window.mouse_position();
+                            if !bounds.contains(&pointer)
+                                || !window.content_mask().bounds.contains(&pointer)
+                            {
+                                clear_active_tooltip_if_not_hoverable(active_tooltip, window);
+                            }
                             self.tooltip_id = set_tooltip_on_window(active_tooltip, window);
                         } else {
                             // If there is no longer a tooltip builder, remove the active tooltip.
@@ -2754,7 +2762,8 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
 ) {
     let should_clear = match active_tooltip.borrow().as_ref() {
         None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        // No popup exists to interact with until the delay has elapsed.
+        Some(ActiveTooltip::WaitingForShow { .. }) => true,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
     };

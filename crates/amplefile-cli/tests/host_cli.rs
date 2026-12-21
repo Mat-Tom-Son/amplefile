@@ -564,6 +564,115 @@ fn released_parent_flags_reach_host_admission() -> io::Result<()> {
 }
 
 #[test]
+fn parent_wait_on_original_task_acknowledges_the_returned_handoff_turn() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    let host = profile.start()?;
+    host.choose_model(
+        None,
+        None,
+        Some(amplefile_engine::ModelChoice {
+            id: amplefile_engine::Harness::Pi,
+            model: "test/model".into(),
+            thinking: None,
+        }),
+    )?;
+    for name in ["North", "South"] {
+        profile.success(&["connected-folders", "create", "--name", name])?;
+    }
+    let parent = profile.success(&["agent", "send", "--new", "--message", "Hold parent."])?;
+    let reader = field(&parent, "taskId");
+    profile.wait_for_gate("parent.started")?;
+    let child = attributed(
+        &profile,
+        reader,
+        &[
+            "chat",
+            "send",
+            "--connected-folder",
+            "North",
+            "--new",
+            "--message",
+            "Hold child.",
+        ],
+    )?;
+    let original = field(&child, "taskId");
+    profile.wait_for_gate("child.started")?;
+    let handoff = profile.success(&[
+        "chat",
+        "handoff",
+        "--connected-folder",
+        "North",
+        "--task",
+        original,
+        "--to-connected-folder",
+        "South",
+        "--message",
+        "Check the delivery.",
+    ])?;
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        "South",
+        "--task",
+        field(&handoff, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    fs::write(profile.scratch.join("child.release"), "")?;
+    // South settled while North was still busy. Let North finish its
+    // follow-up before reading through the id returned by chat send.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let latest = loop {
+        let tree = profile.success(&["requests", "show", "--request", reader])?;
+        let north = &tree["request"]["childRequests"][0];
+        if north["state"] == "done" && north["turns"].as_array().unwrap().len() == 2 {
+            break field(north, "taskId").to_owned();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "North did not finish its follow-up: {north}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_ne!(original, latest);
+    let delivered = || -> io::Result<Value> {
+        let journal = fs::read_to_string(profile.state.join("requests/requests.jsonl"))?;
+        let record = journal
+            .lines()
+            .rev()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .find(|r| r["turns"][0]["taskId"] == reader)
+            .unwrap();
+        Ok(record["deliveredChildTaskIds"].clone())
+    };
+    let mut args = vec![
+        "chat",
+        "wait",
+        "--connected-folder",
+        "North",
+        "--task",
+        original,
+        "--timeout",
+        "10",
+    ];
+    // A separate reader cannot acknowledge on behalf of the Agent.
+    assert_eq!(profile.success(&args)?["task"]["taskId"], latest);
+    assert_eq!(delivered()?, serde_json::json!([]));
+    args.extend(["--parent-task", reader]);
+    for _ in 0..2 {
+        assert_eq!(profile.success(&args)?["task"]["taskId"], latest);
+        assert_eq!(delivered()?, serde_json::json!([latest]));
+    }
+    fs::write(profile.scratch.join("parent.release"), "")?;
+    profile.success(&["agent", "wait", "--task", reader, "--timeout", "10"])?;
+    let tree = profile.success(&["requests", "show", "--request", reader])?;
+    assert_eq!(tree["request"]["turns"].as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn active_parent_owns_acts_and_child_across_host_restart() -> io::Result<()> {
     let mut profile = Profile::new()?;
     profile.pi()?;

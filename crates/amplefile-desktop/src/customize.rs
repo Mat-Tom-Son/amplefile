@@ -345,7 +345,7 @@ impl Customize {
             )
         });
         #[cfg(not(target_os = "linux"))]
-        let paths = cx.prompt_for_paths(PathPromptOptions {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,

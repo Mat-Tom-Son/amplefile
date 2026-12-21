@@ -83,15 +83,23 @@ impl PresetSwatch {
 pub struct AppearancePreview;
 
 impl AppearancePreview {
-    pub const DATE_COLUMN: Pixels = px(85.);
+    pub const DATE_COLUMN: Pixels = px(128.);
     pub const SIDEBAR: Pixels = px(120.);
     pub const REPLY_COLUMN: Pixels = px(150.);
+
+    /// The content width includes the card padding. Reserve space for the
+    /// file glyph and name before offering a secondary column.
+    pub fn shows_modified(content: Pixels) -> bool {
+        let insets = (SPACE_14 + BORDER + SPACE_4 * 4.) * 2.;
+        content >= insets + Self::SIDEBAR + Self::REPLY_COLUMN + px(130.) + Self::DATE_COLUMN
+    }
 
     pub fn layout(ui: Ui, background: Rgba) -> Div {
         div()
             .flex()
             .w_full()
-            .h(px(166.))
+            .min_h(px(166.))
+            .flex_shrink_0()
             .min_w_0()
             .gap(SPACE_4)
             .p(SPACE_4)
@@ -99,6 +107,7 @@ impl AppearancePreview {
             .overflow_hidden()
             .bg(background)
             .text_size(Self::font(ui))
+            .line_height(Self::font(ui) + SPACE_4)
             .text_color(ui.palette.text)
     }
 
@@ -115,6 +124,7 @@ impl AppearancePreview {
     }
 
     pub fn reading_text<S: Styled>(label: S, reading_size: f32) -> S {
-        label.text_size(px((reading_size - 3.).clamp(10., 16.)))
+        let size = px((reading_size - 3.).clamp(10., 16.));
+        label.text_size(size).line_height(size + SPACE_4)
     }
 }

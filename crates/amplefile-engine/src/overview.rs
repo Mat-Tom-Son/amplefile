@@ -183,7 +183,12 @@ impl OverviewSections {
                 || r.child_request_ids.iter().next().is_some()
                 || r.question_ids.iter().next().is_some()
                 || r.results.iter().next().is_some();
-            if top && matches!(r.state.as_deref(), Some("working" | "handed_off")) {
+            // A root Worker can finish its turn before a job finishes. Keep
+            // its request visible until delivery, without adding another row
+            // for a delegated job or making a service keep a request open.
+            let job_owner = r.parent_request_id.as_ref().is_none()
+                && crate::requests::request_jobs(r).next().is_some();
+            if (top || job_owner) && matches!(r.state.as_deref(), Some("working" | "handed_off")) {
                 let mut children = 0;
                 for v in r.turns.iter().chain(
                     r.child_request_ids

@@ -8,6 +8,68 @@ use gpui::{ListAlignment, ListOffset, ListState, Pixels, ScrollHandle};
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 const SMALL_THREAD: usize = 32;
+
+/// A place in the conversation, independent of the live/portable split.
+/// Only keep positions for Chats the person left while reading earlier text.
+pub(super) struct ReadingPlace {
+    message: String,
+    offset: Pixels,
+}
+
+pub(super) type ReadingPlaces = HashMap<(String, String), ReadingPlace>;
+
+/// Only visible messages have measured heights. A pixel range derived
+/// from those alone would never let the thumb reach an unread section.
+/// Travel by message index, interpolating within the visible first item.
+#[derive(Clone)]
+struct MessageScroll {
+    list: ListState,
+    follow: Rc<Cell<bool>>,
+}
+
+impl MessageScroll {
+    fn travel(&self) -> Pixels {
+        self.content_height() - self.list.viewport_bounds().size.height
+    }
+
+    fn content_height(&self) -> Pixels {
+        let line = crate::appearance::chat_ui()
+            .metrics
+            .line(amplefile_desktop::ui::tokens::Text::Body);
+        let estimated = line * 4. * self.list.item_count() as f32;
+        estimated.max(self.list.viewport_bounds().size.height)
+    }
+}
+
+impl gpui_component::scroll::ScrollbarHandle for MessageScroll {
+    fn offset(&self) -> gpui::Point<Pixels> {
+        let top = self.list.logical_scroll_top();
+        let within = self.list.bounds_for_item(top.item_ix).map_or(0., |b| {
+            (top.offset_in_item / b.size.height.max(SPACE_1)).clamp(0., 1.)
+        });
+        let progress = (top.item_ix as f32 + within) / self.list.item_count().max(1) as f32;
+        gpui::point(Pixels::ZERO, -self.travel() * progress)
+    }
+
+    fn set_offset(&self, offset: gpui::Point<Pixels>) {
+        let fraction = (-offset.y / self.travel().max(SPACE_1)).clamp(0., 1.);
+        let count = self.list.item_count();
+        let item_ix = (count as f32 * fraction) as usize;
+        self.follow.set(item_ix >= count);
+        self.list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item: Pixels::ZERO,
+        });
+    }
+
+    fn content_size(&self) -> gpui::Size<Pixels> {
+        gpui::size(
+            self.list.viewport_bounds().size.width,
+            self.content_height(),
+        )
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 pub enum Line {
     Portable(usize),
@@ -29,6 +91,7 @@ pub struct Transcript {
     style_revision: u64,
     last_width: f32,
     pub compact_scroll: ScrollHandle,
+    compact_resume: Rc<Cell<Option<ListOffset>>>,
     pub list: ListState,
     portable: Vec<usize>,
     persisted: HashSet<String>,
@@ -61,6 +124,7 @@ impl Transcript {
             list,
             follow,
             compact_scroll: Default::default(),
+            compact_resume: Default::default(),
             portable: vec![],
             persisted: HashSet::new(),
             interruptions: HashSet::new(),
@@ -73,6 +137,75 @@ impl Transcript {
             work: false,
         }
     }
+    fn message_key(
+        &self,
+        index: usize,
+        messages: &[ChatMessage],
+        turns: &[TurnRecord],
+    ) -> Option<String> {
+        match self.line(index)? {
+            Line::Portable(i) => Some(messages.get(i)?.id.clone()),
+            Line::Prompt(i) => Some(turns.get(i)?.user_message_id()),
+            Line::Reply(i) | Line::Steps(i) => Some(turns.get(i)?.assistant_message_id()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn reading_place(
+        &self,
+        messages: &[ChatMessage],
+        turns: &[TurnRecord],
+    ) -> Option<ReadingPlace> {
+        if !self.away_from_latest() {
+            return None;
+        }
+        let (index, offset) = if self.virtualized() {
+            let top = self.list.logical_scroll_top();
+            (top.item_ix, top.offset_in_item)
+        } else if let Some(top) = self.compact_resume.get() {
+            (top.item_ix, top.offset_in_item)
+        } else {
+            let (index, y) = self.compact_scroll.logical_scroll_top();
+            (index, -y)
+        };
+        Some(ReadingPlace {
+            message: self.message_key(index, messages, turns)?,
+            offset,
+        })
+    }
+
+    pub(super) fn resume(
+        &self,
+        place: ReadingPlace,
+        messages: &[ChatMessage],
+        turns: &[TurnRecord],
+    ) {
+        // A live reply can become a portable message in the meantime.
+        // If the message vanished, use the usual latest-message behavior.
+        let Some(item_ix) = self
+            .portable
+            .iter()
+            .position(|&i| messages[i].id == place.message)
+            .or_else(|| {
+                (self.portable.len()..self.message_count()).find(|&i| {
+                    self.message_key(i, messages, turns).as_deref() == Some(place.message.as_str())
+                })
+            })
+        else {
+            return;
+        };
+        let top = ListOffset {
+            item_ix,
+            offset_in_item: place.offset,
+        };
+        self.follow.set(false);
+        if self.virtualized() {
+            self.list.scroll_to(top);
+        } else {
+            self.compact_resume.set(Some(top));
+        }
+    }
+
     pub fn load(&mut self, messages: &[ChatMessage], turns: &[TurnRecord]) {
         self.portable = messages
             .iter()
@@ -140,13 +273,16 @@ impl Transcript {
             if !t.compaction && !self.persisted.contains(&t.user_message_id()) {
                 self.tail.push(Line::Prompt(i));
             }
-            if !self.persisted.contains(&t.assistant_message_id())
-                && t.tools.iter().any(|tool| tool.image.is_none())
-            {
-                self.tail.push(Line::Steps(i));
-            }
-            if !t.reply.is_empty() && !self.persisted.contains(&t.assistant_message_id()) {
-                self.tail.push(Line::Reply(i));
+            // A reply and its Turn Steps share one scroll item, both
+            // while text streams and after it becomes a saved message.
+            if !self.persisted.contains(&t.assistant_message_id()) {
+                if !t.reply.is_empty() {
+                    self.tail.push(Line::Reply(i));
+                } else if !t.has_presented_reply()
+                    && t.tools.iter().any(|tool| tool.image.is_none())
+                {
+                    self.tail.push(Line::Steps(i));
+                }
             }
             if matches!(
                 t.status,
@@ -277,6 +413,20 @@ impl Transcript {
         }
     }
 
+    pub fn scrollbar(&self) -> gpui::AnyElement {
+        if self.virtualized() {
+            let scroll = MessageScroll {
+                list: self.list.clone(),
+                follow: self.follow.clone(),
+            };
+            crate::controls::scrollbar("long-chat-scroll", &scroll, self.focus.clone())
+                .into_any_element()
+        } else {
+            crate::controls::scrollbar("chat-scroll", &self.compact_scroll, self.focus.clone())
+                .into_any_element()
+        }
+    }
+
     pub fn scrollbar_gutter(&self, agent: bool) -> Pixels {
         if !agent && self.compact_scroll.max_offset().height > Pixels::ZERO {
             SPACE_10
@@ -292,19 +442,39 @@ impl Transcript {
         log: gpui::Stateful<gpui::Div>,
         agent: bool,
         gutter: Pixels,
+        pending_text: Vec<Entity<crate::chat_prose::Prose>>,
     ) -> gpui::Stateful<gpui::Div> {
         let scroll = self.compact_scroll.clone();
         let overflow = scroll.clone();
+        let pending = self.compact_resume.clone();
+        let resume = pending.clone();
         let anchor = gpui::canvas(
             move |_, _, _| {
-                if scroll.max_offset().height + scroll.offset().y <= SPACE_1 {
+                if pending.get().is_none()
+                    && scroll.max_offset().height + scroll.offset().y <= SPACE_1
+                {
                     scroll.scroll_to_bottom();
                 }
             },
-            move |_, (), window, _| {
-                if !agent
-                    && (overflow.max_offset().height > Pixels::ZERO) != (gutter > Pixels::ZERO)
+            move |_, (), window, cx| {
+                let max = overflow.max_offset().height;
+                // The scrollbar takes part of the Worker's reading width.
+                if !agent && (max > Pixels::ZERO) != (gutter > Pixels::ZERO) {
+                    window.request_animation_frame();
+                    return;
+                }
+                // Wait for the actual rich text, even if the message we
+                // want is above it. Until then the scroll range is wrong.
+                if let Some(top) = resume.get()
+                    && !pending_text
+                        .iter()
+                        .any(|text| text.read(cx).waiting_for_layout())
                 {
+                    resume.set(None);
+                    if let Some(item) = overflow.bounds_for_item(top.item_ix) {
+                        let y = overflow.bounds().top() - item.top() - top.offset_in_item;
+                        overflow.set_offset(gpui::point(Pixels::ZERO, y.clamp(-max, Pixels::ZERO)));
+                    }
                     window.request_animation_frame();
                 }
             },
@@ -321,7 +491,12 @@ impl Transcript {
             .child(log)
     }
 
+    pub fn cancel_resume(&self) {
+        self.compact_resume.set(None);
+    }
+
     pub fn first(&self) {
+        self.cancel_resume();
         self.follow.set(false);
         self.list.scroll_to(ListOffset {
             item_ix: 0,
@@ -331,6 +506,7 @@ impl Transcript {
     }
 
     pub fn page(&self, distance: Pixels) {
+        self.cancel_resume();
         if self.virtualized() {
             self.list.scroll_by(distance);
             self.follow
@@ -346,20 +522,38 @@ impl Transcript {
     }
 
     pub fn end(&self) {
+        self.cancel_resume();
         self.follow.set(true);
         let count = self.list.item_count();
         self.list.scroll_to(ListOffset {
             item_ix: count,
             offset_in_item: Pixels::ZERO,
         });
+        // Update the visible jump affordance synchronously, then follow
+        // the end as the newly available reading space is laid out.
+        self.compact_scroll.set_offset(gpui::point(
+            Pixels::ZERO,
+            -self.compact_scroll.max_offset().height,
+        ));
         self.compact_scroll.scroll_to_bottom();
     }
     pub fn away_from_latest(&self) -> bool {
+        if self.compact_resume.get().is_some() {
+            return true;
+        }
         if self.virtualized() {
             !self.follow.get()
         } else {
             self.compact_scroll.max_offset().height + self.compact_scroll.offset().y
                 > TRANSCRIPT_JUMP_DISTANCE
+        }
+    }
+
+    pub fn focus_scroll(&self) -> crate::semantics::FocusScroll {
+        if self.virtualized() {
+            crate::semantics::FocusScroll::List
+        } else {
+            crate::semantics::FocusScroll::Pane(self.compact_scroll.clone())
         }
     }
 

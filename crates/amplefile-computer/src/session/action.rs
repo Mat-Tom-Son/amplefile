@@ -142,6 +142,9 @@ pub(super) fn already_satisfied(capture: &Capture, condition: &Value) -> bool {
     };
     let text = condition["text"].as_str().map(str::to_lowercase);
     let found = nodes.iter().any(|node| {
+        if cfg!(target_os = "macos") && node.picture_only {
+            return false;
+        }
         text.as_ref().is_none_or(|expected| {
             format!("{} {} {}", node.name, node.text, node.value)
                 .to_lowercase()
@@ -209,6 +212,7 @@ pub(super) fn text_outcome(
 }
 
 pub(super) async fn without_successor(
+    #[cfg(target_os = "macos")] data: &mut Data,
     backend: Option<&Native>,
     root: &Window,
     steps: Vec<Value>,
@@ -222,27 +226,55 @@ pub(super) async fn without_successor(
     }
     // A failed root probe or a new helper's references cannot establish
     // that the original window closed.
-    let closed = if let Some(backend) = backend {
-        platform::list_roots(backend, &json!({"pid":root.pid}))
-            .await
-            .ok()
-            .is_some_and(|result| {
-                result["roots"].as_array().is_some_and(|roots| {
-                    !roots
-                        .iter()
-                        .any(|candidate| candidate["rootRef"] == root.wire)
-                })
-            })
+    let probe_result = if let Some(backend) = backend {
+        let probe = if cfg!(target_os = "macos") {
+            json!({"pid":root.pid,"checkRoot":root.wire})
+        } else {
+            json!({"pid":root.pid})
+        };
+        platform::list_roots(backend, &probe).await.ok()
     } else {
-        false
+        None
     };
+    let closed = probe_result.as_ref().is_some_and(|result| {
+        if cfg!(target_os = "macos") {
+            return result["closedRoot"] == true;
+        }
+        result["roots"].as_array().is_some_and(|roots| {
+            !roots
+                .iter()
+                .any(|candidate| candidate["rootRef"] == root.wire)
+        })
+    });
+    #[cfg(target_os = "macos")]
+    let panel = probe_result
+        .as_ref()
+        .and_then(|result| result["roots"].as_array())
+        .and_then(|rows| {
+            rows.iter().find(|r| {
+                !interrupted
+                    && r["pid"] == root.pid
+                    && r["kind"] == "dialog"
+                    && r["isFocused"] == true
+                    && r["panelTransition"] == true
+            })
+        })
+        .and_then(|row| data.remember_root(row));
+    #[cfg(target_os = "linux")]
+    let panel: Option<Window> = None;
     let delivery = if interrupted {
         "The action may have been delivered"
     } else {
         "The action was delivered"
     };
     let source = format!("{} — {}", root.app, root.title);
-    let mut text = if closed {
+    let mut text = if let Some(next) = &panel {
+        format!(
+            "{delivery}. The focused file dialog changed to {} ({}).",
+            json!(next.title),
+            next.id
+        )
+    } else if closed {
         format!(
             "{delivery}, and its source root {source} closed before a successor observation could be captured."
         )
@@ -258,7 +290,11 @@ pub(super) async fn without_successor(
                 "failed"
             }
         });
+    #[cfg(target_os = "macos")]
+    let postcondition =
+        postcondition.or_else(|| (condition.is_some() && !interrupted).then_some("unverified"));
     let outcome = match postcondition {
+        Some("unverified") => "uncertain",
         Some("failed") => "did not work",
         Some("verified") => "worked",
         _ if steps.iter().any(|step| step["outcome"] == "unknown") => "uncertain",
@@ -276,14 +312,133 @@ pub(super) async fn without_successor(
         text.push('\n');
         text.push_str(&line);
     }
-    text.push_str(
-        "\nNo successor state was created. Call find_roots, then observe_ui to continue.",
-    );
-    Ok(json!({
+    if let Some(next) = &panel {
+        text.push_str(&format!("\nCheck the new dialog with observe_ui({{ \"root\": \"{}\" }}) before any more input. The previous state expired.",next.id));
+    } else {
+        text.push_str(
+            "\nNo successor state was created. Call find_roots, then observe_ui to continue.",
+        );
+    }
+    let reply = json!({
         "content":[{"type":"text","text":text}],
         "structuredContent":{"steps":steps,"stopped":interrupted,"postcondition":postcondition},
         "isError":false
-    }))
+    });
+    #[cfg(target_os = "macos")]
+    let reply = {
+        let mut reply = reply;
+        if let Some(next) = panel {
+            reply["structuredContent"]["nextRoot"] = next.id.into();
+        }
+        reply["structuredContent"]["outcome"] = outcome.into();
+        reply["isError"] =
+            (interrupted || matches!(postcondition, Some("failed" | "unverified"))).into();
+        reply
+    };
+    Ok(reply)
+}
+
+/// Resolve the whole batch against the frozen observation before any input.
+/// A supplied ref is binding even if a different button has the requested name.
+#[cfg(target_os = "macos")]
+pub(super) fn resolve_button_labels(cap: &Capture, actions: &mut Value) -> Result<()> {
+    for action in actions.as_array_mut().into_iter().flatten() {
+        let Some(label) = action.get("label") else {
+            continue;
+        };
+        let label = label
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| bad("Supply a nonempty button label."))?;
+        if action["action"] != "press" {
+            return Err(bad("Only press accepts a button label."));
+        }
+        let matches = |n: &outline::Node| {
+            n.role == "Button" && n.name == label && n.capabilities.iter().any(|c| c == "press")
+        };
+        if let Some(reference) = action.get("ref") {
+            let id = reference
+                .as_str()
+                .ok_or_else(|| bad("Invalid button ref."))?;
+            if !matches(cap.node(id)?) {
+                return Err(bad(format!(
+                    "The observed button at {id} does not match the requested label. No actions ran. Check the outline and use a new call id."
+                )));
+            }
+        } else {
+            let mut candidates = cap.nodes.iter().filter(|n| matches(n));
+            let node = candidates.next().ok_or_else(|| {
+                if cap.nodes.iter().any(|n| n.picture_only && n.name == label) {
+                    bad("That label appears in the image only. No actions ran. Check the image and use click with the matching RecognizedText ref.")
+                } else {
+                    bad("No observed button has that exact label. No actions ran. Check the outline and use a new call id.")
+                }
+            })?;
+            if candidates.next().is_some() {
+                return Err(bad(
+                    "More than one button has that label. No actions ran. Include its @e ref in a new call."
+                ));
+            }
+            action["ref"] = node.id.clone().into();
+        }
+    }
+    Ok(())
+}
+
+// Provider transports differ in their support for nested JSON Schema unions.
+// Reject unsupported fields and malformed gestures before issuing a batch.
+#[cfg(target_os = "macos")]
+fn mac_parameters(action: &Value, kind: &str) -> Result<()> {
+    if kind == "press" && action.get("ref").is_none() {
+        return Err(bad("press requires an actionable ref."));
+    }
+    let fields: &[&str] = match kind {
+        "focus" => &[],
+        "press" => &["ref", "label"],
+        "click" => &["ref", "x", "y", "button", "clickCount", "modifiers"],
+        "moveMouse" => &["ref", "x", "y", "durationMs", "modifiers"],
+        "scroll" => &["ref", "x", "y", "scrollX", "scrollY", "modifiers"],
+        "drag" => &["path", "button", "durationMs", "modifiers"],
+        "typeText" | "setText" => &["ref", "text"],
+        "keypress" => &["ref", "keys"],
+        _ => return Err(bad("Unknown Mac action.")),
+    };
+    if action.as_object().is_none_or(|map| {
+        map.keys()
+            .any(|k| k != "action" && !fields.contains(&k.as_str()))
+    }) {
+        return Err(bad(format!(
+            "Unexpected argument for {kind}. Check the action schema."
+        )));
+    }
+    if action
+        .get("ref")
+        .is_some_and(|v| v.as_str().is_none_or(|r| r.trim().is_empty()))
+    {
+        return Err(bad("Invalid control reference."));
+    }
+    if kind == "keypress" {
+        crate::mac_keys::chord(&action["keys"])?;
+    }
+    if matches!(kind, "typeText" | "setText") && !action["text"].is_string() {
+        return Err(bad("Text must be a string."));
+    }
+    crate::mac_keys::pointer_flags(&action["modifiers"])?;
+    for field in ["x", "y", "scrollX", "scrollY"] {
+        if action.get(field).is_some_and(|v| !v.is_number()) {
+            return Err(bad("Expected a numeric pointer position or scroll delta."));
+        }
+    }
+    if action
+        .get("durationMs")
+        .is_some_and(|v| v.as_u64().is_none_or(|ms| ms > 10_000))
+    {
+        return Err(bad("Use a gesture duration from 0 to 10000 milliseconds."));
+    }
+    if kind == "scroll" && action.get("ref").is_some() && action.get("x").is_some() {
+        return Err(bad("Choose a single scroll target."));
+    }
+    Ok(())
 }
 
 pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
@@ -291,7 +446,7 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         .as_array()
         .filter(|a| !a.is_empty())
         .ok_or_else(|| bad("act_ui.actions must contain at least one action."))?;
-    if actions.len() > 20 {
+    if cfg!(target_os = "linux") && actions.len() > 20 {
         return Err(bad("act_ui supports at most 20 actions per transaction."));
     }
     let mut previous: Option<Value> = None;
@@ -310,8 +465,19 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
                 | "scroll"
                 | "drag"
                 | "moveMouse"
-        ) {
+        ) && !(cfg!(target_os = "macos") && kind == "focus")
+        {
             return Err(bad("Unsupported UI action."));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            mac_parameters(a, kind)?;
+            if kind == "focus"
+                || (matches!(kind, "typeText" | "keypress") && a.get("ref").is_none())
+            {
+                steps.push(json!({"lookId":cap.look,"action":kind,"target":{},"params":params,"policy":"default"}));
+                continue;
+            }
         }
         let click = matches!(kind, "click" | "press");
         let has_ref = a["ref"].as_str().is_some_and(|r| !r.trim().is_empty());
@@ -337,21 +503,26 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         } else if let Some(id) = a["ref"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
             let index = cap.node_index(id)?;
             let n = &cap.nodes[index];
+            if cfg!(target_os = "macos")
+                && n.picture_only
+                && !matches!(kind, "click" | "moveMouse" | "scroll")
+            {
+                return Err(bad("Recognized text is an image target. Use click with its ref, then type at the new focus."));
+            }
             if click {
                 focused |= n.can_focus
                     || cap.nodes[index..n.end].iter().any(|candidate| {
                         candidate.text_input || candidate.role.to_lowercase().contains("text")
                     });
             }
-            if click && n.text_input {
-                let center = |coordinate, size| {
-                    n.rect[coordinate]
-                        .as_f64()
-                        .zip(n.rect[size].as_f64())
-                        .filter(|(_, size)| *size > 0.0)
-                        .map(|(coordinate, size)| coordinate + size / 2.0)
-                };
-                point(cap, &json!({"x":center("x", "w"),"y":center("y", "h")}))?
+            let physical =
+                cfg!(target_os = "macos") && matches!(kind, "click" | "moveMouse" | "scroll");
+            if physical || (!cfg!(target_os = "macos") && click && n.text_input) {
+                let mut position = point(cap, &n.center())?;
+                if physical && !n.picture_only {
+                    position["ref"] = n.wire.clone().into();
+                }
+                position
             } else {
                 json!({"ref":n.wire})
             }
@@ -360,8 +531,8 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         } else if kind == "drag" {
             let path = a["path"]
                 .as_array()
-                .filter(|v| (2..=128).contains(&v.len()))
-                .ok_or_else(|| bad("Supply a drag path of 2 to 128 points."))?;
+                .filter(|v| v.len() >= 2 && (cfg!(target_os = "macos") || v.len() <= 128))
+                .ok_or_else(|| bad("Supply a drag path with at least two points."))?;
             let path = path
                 .iter()
                 .map(|v| {
@@ -372,6 +543,9 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
                     }
                 })
                 .collect::<Result<Vec<_>>>()?;
+            if cfg!(target_os = "macos") && path.iter().all(|point| point == &path[0]) {
+                return Err(bad("A drag requires at least two distinct points."));
+            }
             let target = path[0].clone();
             params["path"] = json!(path);
             target
@@ -387,10 +561,13 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         if kind == "setText" && target["ref"].is_null() {
             return Err(bad("This action requires an observed control."));
         }
-        if matches!(kind, "setText" | "typeText")
-            && a["text"].as_str().is_none_or(|s| s.len() > 32768)
-        {
-            return Err(bad("Text exceeds the action limit."));
+        if matches!(kind, "setText" | "typeText") {
+            let text = a["text"]
+                .as_str()
+                .ok_or_else(|| bad("Text must be a string."))?;
+            if cfg!(target_os = "linux") && text.len() > 32768 {
+                return Err(bad("Text exceeds the action limit."));
+            }
         }
         if kind == "keypress"
             && a["keys"].as_array().is_none_or(|v| {
@@ -415,7 +592,9 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         if kind == "scroll" {
             let delta = |key| a[key].as_f64().unwrap_or(0.0);
             let (x, y) = (delta("scrollX"), delta("scrollY"));
-            if x == 0.0 && y == 0.0 {
+            if (x == 0.0 && y == 0.0)
+                || (cfg!(target_os = "macos") && x.round() == 0.0 && y.round() == 0.0)
+            {
                 return Err(bad("scroll requires a non-zero scrollX or scrollY delta."));
             }
             params["scrollX"] = json!(x.round().clamp(-10_000.0, 10_000.0));
@@ -461,6 +640,9 @@ pub(super) fn condition(cap: &Capture, p: &Value) -> Result<Value> {
     }
     if let Some(r) = p.get("ref").or_else(|| p.get("scopeRef")) {
         let n = cap.node(r.as_str().ok_or_else(|| bad("Invalid condition ref."))?)?;
+        if cfg!(target_os = "macos") && n.picture_only {
+            return Err(bad("A UI condition requires an Accessibility element. To check recognized text, observe in visualText mode and use search_ui."));
+        }
         c["scopeExact"] = p.get("ref").is_some().into();
         c["scopeRef"] = n.wire.clone().into();
         if p.get("ref").is_some() {
@@ -469,13 +651,27 @@ pub(super) fn condition(cap: &Capture, p: &Value) -> Result<Value> {
     }
     for (k, m) in [("role", 128), ("text", 512), ("value", 4096)] {
         if let Some(v) = p.get(k) {
-            if v.as_str().is_none_or(|s| s.len() > m) {
+            if v.as_str()
+                .is_none_or(|s| (cfg!(target_os = "linux") || k == "role") && s.len() > m)
+            {
                 return Err(bad("Invalid condition."));
             }
             c[k] = v.clone();
         }
     }
+    if cfg!(target_os = "macos")
+        && c["role"]
+            .as_str()
+            .is_some_and(|r| r.trim().eq_ignore_ascii_case("RecognizedText"))
+    {
+        return Err(bad(
+            "To check recognized text, observe in visualText mode and use search_ui.",
+        ));
+    }
     if ["text", "role", "value"].iter().all(|k| c.get(k).is_none()) {
+        #[cfg(target_os = "macos")]
+        return Err(bad("A timeout alone is not a condition. Supply text or a ref with a value. For act_ui, omit expect to inspect the returned state instead. No actions ran."));
+        #[cfg(target_os = "linux")]
         return Err(bad("Supply a scoped UI condition."));
     }
     if c.get("value").is_some() && p.get("ref").is_none() {
@@ -542,6 +738,8 @@ mod tests {
             epoch: 0,
             time: Instant::now(),
             nodes: vec![],
+            #[cfg(target_os = "macos")]
+            mode: crate::session::ObservationMode::Fused,
             image_size: None,
             text_search_allowed: false,
             last_element_id: 3,

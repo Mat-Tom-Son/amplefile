@@ -169,8 +169,18 @@ impl Settings {
         }
         let ui = crate::appearance::ui();
         let list_width = SettingsPane::automation_rail_width(width);
+        let stacked = width < SETTINGS_AUTOMATION_SPLIT;
+        // Keep the inspector within reach even with a long list of Automations.
         let mut choices = col()
+            .id("automation-choices")
             .w(list_width)
+            .max_h(if stacked {
+                SETTINGS_AUTOMATION_STACKED_LIST_HEIGHT
+            } else {
+                SETTINGS_AUTOMATION_LIST_HEIGHT
+            })
+            .overflow_y_scroll()
+            .track_scroll(&self.automation_list_scroll)
             .gap(SPACE_4)
             .flex_shrink_0()
             .track_focus(&self.automation_list_focus.clone().tab_stop(true))
@@ -227,6 +237,7 @@ impl Settings {
                         .justify_start()
                         .w_full()
                         .h(ui.metrics.automation_tile())
+                        .flex_shrink_0()
                         .selected(selected == Some(id.as_str()))
                         .accessible_as(Role::ListBoxOption, title.clone())
                         .accessible_properties(move |node| node.set_description(description))
@@ -451,17 +462,37 @@ impl Settings {
             }
             inspector = inspector.child(history);
         }
-        let workbench = row()
-            .items_start()
-            .gap(SPACE_14)
-            .when(width < SETTINGS_AUTOMATION_SPLIT, |view| view.flex_col())
+        let list = div()
+            .relative()
+            .flex_shrink_0()
             .child(
                 Description::new("automation-list", Role::ListBox, "Automations")
                     .focused_with(self.automation_list_focus.clone())
                     .wrap(choices),
             )
+            .child(crate::controls::scrollbar(
+                "automation-list-scrollbar",
+                &self.automation_list_scroll,
+                self.automation_list_focus.clone(),
+            ));
+        let workbench = row()
+            .items_start()
+            .gap(SPACE_14)
+            .when(stacked, |view| view.flex_col())
+            .child(list)
             .child(inspector);
         body.child(workbench).child(self.limits(cx))
+    }
+    // A user selection or a filter change should reveal the active row.
+    // Background run updates must leave the person's scroll position alone.
+    pub(super) fn reveal_selected_automation(&self) {
+        if let Some(id) = self.automation_selected.as_deref()
+            && let Some(index) = self
+                .visible_automations()
+                .position(|r| r["automationId"] == id)
+        {
+            self.automation_list_scroll.scroll_to_item(index);
+        }
     }
     pub(super) fn accept_automation_selection(&mut self, data: &Value) {
         self.automation_selected = data["details"]["automationId"].as_str().map(str::to_owned);

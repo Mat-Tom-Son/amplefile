@@ -356,6 +356,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn focus_reveals_either_edge_and_keeps_the_start_of_an_oversized_choice() {
+        use gpui::{point, size};
+        let frame = |y: f32, h: f32| {
+            Bounds::new(
+                point(Pixels::ZERO, Pixels::from(y)),
+                size(Pixels::from(200.), Pixels::from(h)),
+            )
+        };
+        let view = frame(100., 150.);
+        assert_eq!(reveal_delta(view, frame(101., 90.)), Pixels::ZERO);
+        assert_eq!(reveal_delta(view, frame(98., 95.)), Pixels::from(2.));
+        assert_eq!(reveal_delta(view, frame(200., 90.)), Pixels::from(-40.));
+        assert_eq!(reveal_delta(view, frame(301., 230.)), Pixels::from(-201.));
+    }
+
+    #[test]
     fn stable_paint_reuses_the_accessible_tree_and_scroll_publishes_new_rows() {
         const FIRST: NodeId = NodeId(70);
         const NEXT: NodeId = NodeId(71);
@@ -788,11 +804,63 @@ impl Surface {
     }
 }
 
+/// The viewport that owns a keyboard-reachable control. GPUI lists can
+/// reposition during layout. A regular scroll container needs its handle.
+#[derive(Clone)]
+pub(crate) enum FocusScroll {
+    List,
+    Pane(gpui::ScrollHandle),
+}
+
+fn reveal_delta(view: Bounds<Pixels>, target: Bounds<Pixels>) -> Pixels {
+    if target.top() < view.top() || target.size.height > view.size.height {
+        view.top() - target.top()
+    } else {
+        (view.bottom() - target.bottom()).min(Pixels::ZERO)
+    }
+}
+
+impl FocusScroll {
+    pub(crate) fn reveal(&self, bounds: Bounds<Pixels>, w: &mut Window) {
+        let room = match self {
+            Self::Pane(scroll) => scroll.bounds().size.height,
+            Self::List => w.content_mask().bounds.size.height,
+        };
+        // When the whole form just fits, yield padding before clipping
+        // the final control. Longer forms still start at their prompt.
+        let mut margin = amplefile_desktop::ui::tokens::SPACE_12;
+        if room >= bounds.size.height {
+            margin = margin.min((room - bounds.size.height) / 2.);
+        }
+        let target = bounds.dilate(margin);
+        match self {
+            Self::List => {
+                let mut target = target;
+                // An oversized item must reveal its start even when the list is
+                // approaching it from above.
+                target.size.height = target.size.height.min(room);
+                w.request_autoscroll(target);
+            }
+            Self::Pane(scroll) => {
+                let mut offset = scroll.offset();
+                let next = (offset.y + reveal_delta(scroll.bounds(), target))
+                    .clamp(-scroll.max_offset().height, Pixels::ZERO);
+                if next != offset.y {
+                    offset.y = next;
+                    scroll.set_offset(offset);
+                    w.request_animation_frame();
+                }
+            }
+        }
+    }
+}
+
 pub(crate) struct Description {
     id: ElementId,
     node_id: Option<NodeId>,
     node: Node,
     focus: Option<FocusHandle>,
+    scroll: Option<FocusScroll>,
     callback: Option<Callback>,
     modal: bool,
     parent: Option<NodeId>,
@@ -809,6 +877,7 @@ impl Description {
             node_id: None,
             node,
             focus: None,
+            scroll: None,
             callback: None,
             modal: false,
             parent: None,
@@ -829,6 +898,11 @@ impl Description {
 
     pub(crate) fn focused_with(mut self, focus: FocusHandle) -> Self {
         self.focus = Some(focus);
+        self
+    }
+
+    pub(crate) fn reveal_in(mut self, scroll: &FocusScroll) -> Self {
+        self.scroll = Some(scroll.clone());
         self
     }
 
@@ -996,6 +1070,11 @@ pub(crate) struct SemanticElement {
     element: AnyElement,
 }
 impl SemanticElement {
+    pub(crate) fn reveal_in(mut self, scroll: &FocusScroll) -> Self {
+        self.description = self.description.reveal_in(scroll);
+        self
+    }
+
     pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
         configure(&mut self.description.node);
         self
@@ -1040,14 +1119,28 @@ impl Element for SemanticElement {
 
     fn prepaint(
         &mut self,
-        _: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         w: &mut Window,
         cx: &mut App,
     ) {
         self.element.prepaint(w, cx);
+        // One reveal on entry. Keeping a control focused must never fight
+        // a deliberate scroll back up to the question.
+        if let (Some(id), Some(focus), Some(scroll)) =
+            (id, &self.description.focus, &self.description.scroll)
+        {
+            struct HadFocus(bool);
+            let focused = focus.is_focused(w);
+            let entered = w.with_element_state(id, |old: Option<HadFocus>, _| {
+                (focused && !old.is_some_and(|old| old.0), HadFocus(focused))
+            });
+            if entered {
+                scroll.reveal(bounds, w);
+            }
+        }
     }
 
     fn paint(

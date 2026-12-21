@@ -348,6 +348,10 @@ impl IconButton {
     }
 
     pub fn build(self) -> Stateful<Div> {
+        self.build_with_tooltip(true)
+    }
+
+    pub fn build_with_tooltip(self, show_tooltip: bool) -> Stateful<Div> {
         let ui = self.ui;
         let p = ui.palette;
         let (width, height, icon, radius) = self.size.geometry();
@@ -380,7 +384,9 @@ impl IconButton {
             .rounded(radius)
             .text_color(foreground)
             .child(icons::glyph(self.glyph, icon))
-            .tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx));
+            .when(show_tooltip, |button| {
+                button.tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx))
+            });
         let scale = match self.size {
             IconButtonSize::Send | IconButtonSize::NoticeClose | IconButtonSize::SettingsClose => {
                 CONTROL_PRESS_SCALE

@@ -13,8 +13,16 @@ fn running_stopped_and_completed_counts_follow_the_path_bar_contract() {
         (1, false, false, false, "1 item"),
         (240, true, false, true, "1 of 240+ selected"),
     ] {
-        assert_eq!(search_status(count, selected, running, paused), expected);
+        assert_eq!(search_status(count, 0, selected, running, paused), expected);
     }
+}
+
+#[test]
+fn best_matches_count_as_selectable_results() {
+    assert_eq!(search_status(0, 1, false, false, false), "1 result");
+    assert_eq!(search_status(0, 5, false, false, false), "5 results");
+    assert_eq!(search_status(3, 2, true, false, false), "1 of 5 selected");
+    assert_eq!(search_status(3, 2, false, false, true), "5+ results");
 }
 
 #[test]

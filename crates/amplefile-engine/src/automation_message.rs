@@ -146,9 +146,8 @@ pub(super) fn resolve(
                     (format!("(no changed files: {clause})"), false)
                 }
                 _ => {
-                    let step = name
-                        .trim_start_matches("steps.")
-                        .trim_end_matches(".createdFiles");
+                    let step = crate::automation_declaration::created_files_step(name)
+                        .ok_or_else(|| invalid("Invalid created-files placeholder."))?;
                     let files = created(step)?;
                     list(files.iter().map(String::as_str), "(no files created)")
                 }

@@ -227,6 +227,57 @@ impl FileManager {
             });
         self.select(next, extend, false, window, cx)
     }
+    pub(super) fn change_file_view(
+        &mut self,
+        mode: ViewMode,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.browser.mode == mode {
+            return;
+        }
+        let browser = &self.browser;
+        let selection = browser
+            .cursor
+            .filter(|&index| {
+                browser
+                    .entries
+                    .get(index)
+                    .is_some_and(|e| browser.selected.contains(&e.path))
+            })
+            .or_else(|| browser.first_selected_row());
+        // Preserve an item rather than reusing a pixel offset across layouts.
+        let anchor = selection.or_else(|| {
+            let scroll = browser.scroll.0.borrow();
+            let height = scroll.last_item_size?.contents.height;
+            if height <= Pixels::ZERO {
+                return None;
+            }
+            let columns = self.columns(window);
+            let rows = browser.entries.len().div_ceil(columns);
+            let top = -scroll.base_handle.offset().y / height;
+            Some(
+                ((top * rows as f32) as usize * columns)
+                    .min(browser.entries.len().saturating_sub(1)),
+            )
+        });
+        self.settle_file_contents();
+        self.browser.mode = mode;
+        self.save_view(cx);
+        self.browser.scroll = Default::default();
+        if let Some(item) = anchor.filter(|&i| i < self.browser.entries.len()) {
+            let strategy = if selection.is_some() {
+                ScrollStrategy::Center
+            } else {
+                ScrollStrategy::Top
+            };
+            self.browser
+                .scroll
+                .scroll_to_item_strict(item / self.columns(window), strategy);
+        }
+        cx.notify();
+    }
+
     pub fn columns(&self, window: &Window) -> usize {
         if self.browser.mode == ViewMode::List {
             return 1;
@@ -246,9 +297,15 @@ impl FileManager {
 
     fn table_columns(&self, window: &Window) -> [Pixels; 3] {
         let width = self.contents_width(window);
-        if width <= tokens::FILE_COMPACT_WIDTH {
+        let scale = crate::appearance::geometry().text_scale.factor();
+        if self.nav.special == Some(SpecialPlace::Recents) {
+            return ResultColumns::search(width);
+        }
+        if width <= tokens::FILE_PANE_MIN_WIDTH * scale.max(1.) {
+            [Pixels::ZERO; 3]
+        } else if width <= tokens::FILE_COMPACT_WIDTH {
             [
-                tokens::FILE_COMPACT_MODIFIED_COLUMN,
+                tokens::FILE_COMPACT_MODIFIED_COLUMN * scale.max(1.),
                 Pixels::ZERO,
                 Pixels::ZERO,
             ]
@@ -277,7 +334,9 @@ impl FileManager {
                     "Date Modified",
                     1,
                 )))
-                .child(ResultColumns::location(recent_heading(ui, "Where", 2)))
+                .when(self.table_columns(window)[2] > Pixels::ZERO, |row| {
+                    row.child(ResultColumns::location(recent_heading(ui, "Where", 2)))
+                })
         } else {
             self.folder_header(header, window, cx)
         };
@@ -701,7 +760,7 @@ impl FileManager {
                 } else {
                     node.set_row_count(self.browser.entries.len() + 1);
                     let count = if self.nav.special == Some(SpecialPlace::Recents) {
-                        3
+                        2 + usize::from(self.table_columns(window)[2] > Pixels::ZERO)
                     } else {
                         1 + self
                             .table_columns(window)

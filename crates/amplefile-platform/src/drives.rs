@@ -197,7 +197,7 @@ fn unmount(selected: Volume) -> crate::PlatformResult<()> {
         .iter()
         .any(|v| v.drive.id == selected.drive.id && v.drive.mount_point.is_some())
     {
-        return Err(io::Error::other("The drive is still mounted."));
+        return Err(DriveProblem::StillMounted.into());
     }
     Ok(())
 }
@@ -213,7 +213,13 @@ fn volumes() -> crate::PlatformResult<Vec<Volume>> {
     let mut rows = vec![root()];
     for entry in fs::read_dir("/Volumes")? {
         let entry = entry?;
-        if !entry.file_type()?.is_dir() {
+        let kind = entry.file_type()?;
+        // macOS publishes the startup disk's current name as a link to /.
+        // Label the existing root row without following links as other drives.
+        if kind.is_symlink() && fs::read_link(entry.path()).is_ok_and(|p| p == Path::new("/")) {
+            rows[0].drive.name = entry.file_name().to_string_lossy().into_owned();
+        }
+        if !kind.is_dir() {
             continue;
         }
         let path = entry.path();

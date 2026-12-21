@@ -439,13 +439,16 @@ impl FileTabs {
                     .iter()
                     .filter(|f| view.nav.path.starts_with(&f.root))
                     .max_by_key(|f| f.root.components().count());
-                view.replace_folders(folders.to_vec(), cx);
+                let changed = view.replace_folders(folders.to_vec(), cx);
                 if view.nav.special.is_none()
                     && active.map(|f| &f.id) != view.nav.folder.as_ref().map(|f| &f.id)
                 {
                     view.load(w, cx);
-                } else {
+                } else if changed {
+                    view.refresh_worker_registry(w, cx);
                     view.read_sidebar_chats(true, cx);
+                } else {
+                    return;
                 }
                 cx.notify();
             });

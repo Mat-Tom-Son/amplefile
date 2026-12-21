@@ -1,8 +1,8 @@
-//! The file list and Settings share a vertical overlay scrollbar. Its track
+//! Scrollable panes share a vertical overlay scrollbar. Its track
 //! handles pointer input while the scroll handle keeps ownership of scrolling.
 use crate::appearance::{self, theme};
 use amplefile_desktop::ui::tokens::{
-    RADIUS_CAPSULE, SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_NEAR, SCROLLBAR_WIDTH,
+    SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_NEAR, SCROLLBAR_WIDTH,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -100,12 +100,11 @@ pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
                 .detach();
             }
             if near_viewport || strong || activity.is_some() || focus.contains_focused(w, cx) {
+                // Raw quads don't clamp the radius the way a styled div does.
+                let ink = thumb.inset(SCROLLBAR_INSET);
                 w.paint_quad(
-                    fill(
-                        thumb.inset(SCROLLBAR_INSET),
-                        theme::scrollbar_thumb(appearance::is_light(), strong),
-                    )
-                    .corner_radii(RADIUS_CAPSULE),
+                    fill(ink, theme::scrollbar_thumb(appearance::is_light(), strong))
+                        .corner_radii(ink.size.width / 2.),
                 );
             }
             let track = hitbox.bounds;

@@ -181,11 +181,11 @@ impl Service {
         self.mac.begin(key);
         Ok(())
     }
-    pub fn call(&self, key: &str, name: &str, args: Value) -> Result<Value> {
+    pub fn call(&self, key: &str, name: &str, mut args: Value) -> Result<Value> {
         if key.is_empty()
             || key.len() > 512
             || !args.is_object()
-            || serde_json::to_vec(&args)?.len() > 128 * 1024
+            || (cfg!(target_os = "linux") && serde_json::to_vec(&args)?.len() > 128 * 1024)
         {
             return Err(bad("Invalid Computer Control request."));
         }
@@ -228,7 +228,7 @@ impl Service {
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
-            let execute = self.execute(&live, name, &args);
+            let execute = self.execute(&live, name, &mut args);
             if name == "act_ui" {
                 return tokio::time::timeout(Duration::from_secs(100), execute)
                     .await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,
@@ -289,7 +289,7 @@ impl Service {
             .bound(name, &mut result);
         Ok(result)
     }
-    async fn execute(&self, s: &Session, name: &str, args: &Value) -> Result<Value> {
+    async fn execute(&self, s: &Session, name: &str, args: &mut Value) -> Result<Value> {
         let mut data = s.data.lock().await;
         #[cfg(target_os = "linux")]
         {
@@ -363,12 +363,17 @@ impl Service {
             "read_text" => {
                 let node = cap.node(field(args, "ref", 128)?)?;
                 let offset = args["offset"].as_u64().unwrap_or(0);
-                let result = platform::read_text(
-                    &s.native,
-                    &json!({"lookId":cap.look,"elementRef":node.wire,"offset":offset,"limit":12288}),
-                )
-                .await
-                .map_err(native_error)?;
+                const PAGE: usize = 12288;
+                let result = if cfg!(target_os = "macos") && node.picture_only {
+                    crate::mac_text_page(&node.value, offset, PAGE)
+                } else {
+                    platform::read_text(
+                        &s.native,
+                        &json!({"lookId":cap.look,"elementRef":node.wire,"offset":offset,"limit":PAGE}),
+                    )
+                    .await
+                    .map_err(native_error)?
+                };
                 let text = result["text"]
                     .as_str()
                     .filter(|text| !text.is_empty())
@@ -399,18 +404,19 @@ impl Service {
                     .observe(
                         &s.native,
                         &cap.root,
-                        ObservationMode::Fused,
+                        cap.successor_mode(),
                         self.epoch(cap.root.pid),
                     )
                     .await?;
                 let successor = data.captures.last().ok_or_else(|| {
                     bad("No observation state is available. Call observe_ui first.")
                 })?;
-                let view = observations::wait_view(&cap, successor);
-                observed["content"] = json!([{"type":"text","text":format!("{headline}\n{view}")}]);
+                observations::wait_result(&mut observed, &headline, &cap, successor);
                 Ok(observed)
             }
             "act_ui" => {
+                #[cfg(target_os = "macos")]
+                action::resolve_button_labels(&cap, &mut args["actions"])?;
                 let ops = action::steps(&cap, args)?;
                 let condition = args
                     .get("expect")
@@ -430,7 +436,8 @@ impl Service {
                 let mut results = Vec::new();
                 let mut interrupted = false;
                 let dispatch_deadline = Instant::now() + Duration::from_secs(90);
-                for op in ops {
+                #[allow(unused_mut)]
+                for mut op in ops {
                     if *stop.borrow() {
                         return Ok(action::stopped(results, false));
                     }
@@ -441,6 +448,10 @@ impl Service {
                     let timeout = remaining.min(Duration::from_millis(
                         (text_units as u64 * 25 + 4000).max(15000),
                     ));
+                    #[cfg(target_os = "macos")]
+                    {
+                        op["timeoutMs"] = json!(timeout.as_millis());
+                    }
                     let delivery = action::deliver(&s.native, op, &s.stop);
                     let result = tokio::select! {
                         biased;
@@ -506,7 +517,7 @@ impl Service {
                     data.observe(
                         &s.native,
                         &cap.root,
-                        ObservationMode::Fused,
+                        cap.successor_mode(),
                         self.epoch(cap.root.pid),
                     )
                     .await
@@ -527,6 +538,8 @@ impl Service {
                         #[cfg(target_os = "macos")]
                         let backend = Some(&s.native);
                         return action::without_successor(
+                            #[cfg(target_os = "macos")]
+                            &mut data,
                             backend,
                             &cap.root,
                             results,

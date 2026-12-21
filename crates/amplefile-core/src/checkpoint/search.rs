@@ -46,6 +46,7 @@ impl SearchOptions {
     }
 }
 
+const NAME_PAGE_ENTRIES: usize = 20_000;
 const STANDARD_ENTRIES: usize = 200_000;
 const STANDARD_TIME: Duration = Duration::from_secs(5);
 const STANDARD_RESULT_BYTES: usize = 512 * 1024;
@@ -274,7 +275,7 @@ fn name_page(
             frame.after = Some(name);
             continue;
         }
-        if visited >= 20_000 || results.len() >= 500 {
+        if visited >= NAME_PAGE_ENTRIES || results.len() >= 500 {
             break;
         }
         visited += 1;
@@ -340,9 +341,17 @@ fn dir_at(scope: &Scope, path: &Path) -> crate::CoreResult<OwnedFd> {
     Ok(fd)
 }
 fn next_batch(dir: &OwnedFd, frame: &mut Frame, standard: bool) -> crate::CoreResult<u64> {
-    // Fixed working set even for directories with millions of names.
-    let mut heap = BinaryHeap::new();
-    let batch_size = if standard { 20_000 } else { 128 };
+    // Each refill scans the entire directory. Hold a page and one lookahead
+    // at the root so a wide folder needs one pass per page. A depth-first
+    // walk retains unopened siblings in every ancestor, so taper batches
+    // with depth, keeping the former 128-entry working set deep in the tree.
+    let batch_size = if standard {
+        20_000
+    } else {
+        let depth = Path::new(&frame.path).components().count();
+        ((NAME_PAGE_ENTRIES + 1) >> depth.min(8)).max(128)
+    };
+    let mut heap = BinaryHeap::<String>::new();
     let mut candidates = 0;
     let mut unreadable = 0;
     for entry in fs::Dir::read_from(dir)? {
@@ -360,20 +369,22 @@ fn next_batch(dir: &OwnedFd, frame: &mut Frame, standard: bool) -> crate::CoreRe
                     && fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|stat| {
                         DiskType::from_raw_mode(stat.st_mode) == DiskType::Directory
                     });
-            format!("{}{name}", u8::from(folder))
+            std::borrow::Cow::Owned(format!("{}{name}", u8::from(folder)))
         } else {
-            name.to_owned()
+            std::borrow::Cow::Borrowed(name)
         };
-        if frame.after.as_ref().is_some_and(|after| key <= *after) {
+        if frame
+            .after
+            .as_deref()
+            .is_some_and(|after| key.as_ref() <= after)
+        {
             continue;
         }
         candidates += 1;
         if heap.len() < batch_size {
-            heap.push(key)
-        } else if let Some(mut last) = heap.peek_mut()
-            && key < *last
-        {
-            *last = key;
+            heap.push(key.into_owned())
+        } else if heap.peek().is_some_and(|last| key.as_ref() < last.as_str()) {
+            *heap.peek_mut().expect("full batch") = key.into_owned();
         }
     }
     frame.eof = candidates <= batch_size;

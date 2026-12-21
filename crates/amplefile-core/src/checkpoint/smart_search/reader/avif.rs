@@ -221,10 +221,7 @@ fn copy_tile(output: &mut GrayImage, tile: &GrayImage, x: u32, y: u32) {
     let input_stride = tile.width() as usize;
     let output_stride = output.width() as usize;
     let height = (output.height() - y).min(tile.height()) as usize;
-    let rows = output
-        .as_mut()
-        .chunks_exact_mut(output_stride)
-        .skip(y as usize);
+    let rows = output.chunks_exact_mut(output_stride).skip(y as usize);
     for (src, dst) in tile
         .as_raw()
         .chunks_exact(input_stride)

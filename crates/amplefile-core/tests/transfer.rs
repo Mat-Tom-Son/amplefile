@@ -8,6 +8,8 @@ use std::{
 #[cfg(target_os = "linux")]
 #[path = "support/noreplace_mount.rs"]
 mod noreplace_mount;
+#[path = "support/recovery_metadata.rs"]
+mod recovery_metadata;
 
 #[test]
 fn window_transfer_reports_the_staged_bytes_and_can_stop_before_publication() -> io::Result<()> {
@@ -91,7 +93,6 @@ fn moves_are_pinned_to_ownership_and_original_inode() -> io::Result<()> {
     );
     Ok(())
 }
-#[cfg(target_os = "linux")]
 #[test]
 fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
@@ -127,13 +128,62 @@ fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() 
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+fn transfer_directory(root: impl AsRef<Path>) -> io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir_in(root)?;
+    // The two mounted roots can have different groups. macOS propagates
+    // the parent's group to each new file, so normalize the fixture roots.
+    #[cfg(target_os = "macos")]
+    std::os::unix::fs::chown(dir.path(), None, Some(rustix::process::getegid().as_raw()))?;
+    Ok(dir)
+}
+
+fn second_volume() -> io::Result<Option<tempfile::TempDir>> {
+    let root = std::env::var_os("AMPLEFILE_TEST_SECOND_VOLUME");
+    #[cfg(target_os = "linux")]
+    let root = root.or_else(|| Some("/dev/shm".into()));
+    root.map(transfer_directory).transpose()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cross_volume_move_preserves_a_mac_access_control_list() -> io::Result<()> {
+    let Some(other) = second_volume()? else {
+        return Ok(());
+    };
+    let home = transfer_directory(std::env::temp_dir())?;
+    let state = home.path().join("state");
+    fs::create_dir(&state)?;
+    let file = home.path().join("Policy");
+    fs::write(&file, b"private")?;
+    let permissions = std::process::Command::new("/bin/chmod")
+        .args(["+a", "everyone allow read"])
+        .arg(&file)
+        .status()?;
+    assert!(permissions.success());
+    let metadata = fs::metadata(&file)?;
+    assert_ne!(metadata.dev(), fs::metadata(other.path())?.dev());
+    let dest = other.path().join("Policy");
+    let result = move_path(&state, &file, &dest, metadata.dev(), metadata.ino())?;
+    assert!(!result.original_removed, "{result:?}");
+    assert!(
+        result
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains("access control list")),
+        "{result:?}"
+    );
+    assert_eq!(fs::metadata(&file)?.ino(), metadata.ino());
+    assert_eq!(fs::read(&file)?, b"private");
+    assert_eq!(fs::read(&dest)?, b"private");
+    Ok(())
+}
+
 #[test]
 fn cross_device_move_keeps_the_original_when_its_copy_lacks_an_attribute() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
-    let other = tempfile::Builder::new()
-        .prefix("amplefile-transfer-")
-        .tempdir_in("/dev/shm")?;
+    let temp = transfer_directory(std::env::temp_dir())?;
+    let Some(other) = second_volume()? else {
+        return Ok(());
+    };
     if fs::metadata(temp.path())?.dev() == fs::metadata(other.path())?.dev() {
         return Ok(());
     }
@@ -473,12 +523,8 @@ fn restart_returns_interrupted_staged_originals_on_both_volumes_without_displaci
         })?;
         panic!("expected interrupted staging");
     }
-    let home = tempfile::tempdir()?;
-    let second = if Path::new("/dev/shm").is_dir() {
-        tempfile::tempdir_in("/dev/shm").ok()
-    } else {
-        None
-    };
+    let home = transfer_directory(std::env::temp_dir())?;
+    let second = second_volume()?;
     let roots =
         std::iter::once(home.path().to_owned()).chain(second.as_ref().map(|t| t.path().to_owned()));
     for (i, to) in roots.enumerate() {
@@ -556,7 +602,6 @@ fn transfer_review_accepts_five_thousand_items_and_refuses_larger_selections() -
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes() -> io::Result<()>
 {
@@ -566,10 +611,10 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
     };
     use std::io::{Seek, SeekFrom, Write};
 
-    let temp = tempfile::tempdir()?;
-    let destination = tempfile::Builder::new()
-        .prefix("amplefile-cross-volume-cut-")
-        .tempdir_in("/dev/shm")?;
+    let temp = transfer_directory(std::env::temp_dir())?;
+    let Some(destination) = second_volume()? else {
+        return Ok(());
+    };
     assert_ne!(
         fs::metadata(temp.path())?.dev(),
         fs::metadata(destination.path())?.dev()
@@ -579,6 +624,7 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
     let source = root.join("Project");
     fs::create_dir_all(&source)?;
     let folder = Registry::connect(&state, &root)?;
+    let needs_original_folder = recovery_metadata::needs_original(&source)?;
     let mut file = fs::File::create(source.join("large.txt"))?;
     file.seek(SeekFrom::Start(100 * 1024 * 1024))?;
     file.write_all(b"last byte range")?;
@@ -612,7 +658,12 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
         .expect("entry id");
     let listing = list_recently_deleted(&state)?;
     assert_eq!(listing.entries[0]["connectedFolderId"], folder.id);
-    assert_eq!(listing.entries[0]["uncovered"][0]["reason"], "too_large");
+    let reason = if needs_original_folder {
+        "excluded"
+    } else {
+        "too_large"
+    };
+    assert_eq!(listing.entries[0]["uncovered"][0]["reason"], reason);
 
     restore_recently_deleted(&state, entry)?;
     let mut restored = fs::File::open(source.join("large.txt"))?;

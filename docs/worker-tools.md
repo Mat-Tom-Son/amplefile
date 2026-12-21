@@ -17,8 +17,14 @@ pass through a shell. A handoff defaults to the same Connected Folder; another
 destination must be named explicitly. Child ownership, file copies, selected
 results and one-time delivery follow the [collaboration contract](collaboration-contract.md).
 The Rust preview includes the starting `amplefileCall` UUID in the turn.
-Increase its final six digits for each new call. Retry the same tool and
-arguments with the same UUID to recover its original result, including after
+Increase its final six decimal digits for each new call, moving from
+`000009` to `000010`. The Engine also accepts six hexadecimal characters
+after the exact turn prefix. The UUID itself identifies the call, so
+`00000a` and `000010` identify different calls. If the zero padding is wrong,
+the Engine rejects the call and shows the full spelling when unambiguous.
+A conflict can suggest an unused UUID for a new call. The suggestion does
+not reserve it. Retry the same tool and arguments with the same UUID to
+recover its original result, including after
 reconnecting to the tool server. For large read results and screenshot reads,
 use a new call number to get a fresh result. Actions retain their original
 result for replay.

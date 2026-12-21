@@ -48,15 +48,15 @@ fn connected_menu(
                 let _ = owner.update(cx, |v, cx| v.terminal_here(path.clone(), w, cx));
             }),
         );
-        #[cfg(target_os = "macos")]
-        {
-            let path = folder.root.clone();
-            menu = menu.entry(
-                PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
-                    cx.reveal_path(&path);
-                }),
-            );
-        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let path = folder.root.clone();
+        menu = menu.entry(
+            PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
+                cx.reveal_path(&path);
+            }),
+        );
     }
     let (item, confirm, body) = match folder.location.storage.as_str() {
         "linked" => (

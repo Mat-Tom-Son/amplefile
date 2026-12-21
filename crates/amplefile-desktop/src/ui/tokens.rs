@@ -121,6 +121,8 @@ pub const SETTINGS_RETENTION_HEIGHT: Pixels = px(32.);
 pub const SETTINGS_COMMAND_WIDTH: Pixels = px(128.);
 pub const SETTINGS_AUTOMATION_SIDEBAR: Pixels = px(220.);
 pub const SETTINGS_AUTOMATION_SPLIT: Pixels = px(490.);
+pub const SETTINGS_AUTOMATION_LIST_HEIGHT: Pixels = px(560.);
+pub const SETTINGS_AUTOMATION_STACKED_LIST_HEIGHT: Pixels = px(220.);
 pub const ABOUT_ICON_SIZE: Pixels = px(96.);
 pub const PROVIDER_ACTION_MIN_WIDTH: Pixels = px(76.);
 pub const PROVIDER_DETAIL_ACTION_MIN_WIDTH: Pixels = px(96.);
@@ -278,6 +280,7 @@ pub const FILE_EMPTY_INSET: Pixels = px(48.);
 pub const FILE_THUMBNAIL_WIDTH: Pixels = px(72.);
 pub const FILE_THUMBNAIL_HEIGHT: Pixels = px(68.);
 pub const MESSAGE_LINES: usize = 4;
+pub const SUGGESTION_RESERVE_MIN_HEIGHT: Pixels = px(560.);
 pub const INFO_TABS_WIDTH: Pixels = px(240.);
 pub const INFO_TABS_HEIGHT: Pixels = px(28.);
 
@@ -520,6 +523,14 @@ impl Metrics {
 
     pub fn suggestion_stack(self) -> Pixels {
         self.chip() * MESSAGE_LINES as f32 + SPACE_6 * (MESSAGE_LINES - 1) as f32
+    }
+
+    pub fn attachment_row(self) -> Pixels {
+        SPACE_24.max(self.line(Text::Caption) + SPACE_6)
+    }
+
+    pub fn attachment_rows(self, rows: usize) -> Pixels {
+        self.attachment_row() * rows as f32 + SPACE_4 * rows.saturating_sub(1) as f32
     }
 
     pub fn message_entry(self) -> Pixels {

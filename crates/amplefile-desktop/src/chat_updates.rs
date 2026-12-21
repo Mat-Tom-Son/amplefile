@@ -138,6 +138,17 @@ impl FileManager {
                     view.chat
                         .transcript
                         .load(&view.chat.messages, &view.chat.turns);
+                    if view.chat.child.is_none()
+                        && let Some((_, scope)) = view.chat_context()
+                        && let Some(place) = view
+                            .chat
+                            .reading_places
+                            .remove(&(scope, view.chat.id.clone()))
+                    {
+                        view.chat
+                            .transcript
+                            .resume(place, &view.chat.messages, &view.chat.turns);
+                    }
                     let running: Vec<_> = view
                         .chat
                         .turns

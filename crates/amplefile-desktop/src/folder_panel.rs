@@ -80,6 +80,14 @@ impl FileManager {
     }
 
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.scan_sidebar_chats(force, cx).detach();
+    }
+
+    pub(super) fn scan_sidebar_chats(
+        &mut self,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<()> {
         let folders = if self.agent {
             Vec::new()
         } else {
@@ -96,7 +104,7 @@ impl FileManager {
                 .chats_read
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
         {
-            return;
+            return gpui::Task::ready(());
         }
         self.sidebar
             .chat_watches
@@ -259,7 +267,6 @@ impl FileManager {
                 }
             });
         })
-        .detach()
     }
     pub fn visit_chat(
         &mut self,

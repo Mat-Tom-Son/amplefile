@@ -231,11 +231,8 @@ impl Dragged {
                 Some(label)
             }
         };
-        #[cfg(not(target_os = "linux"))]
-        let label = {
-            let _ = window;
-            Some(label)
-        };
+        #[cfg(target_os = "macos")]
+        let label = (!window.start_file_drag(&paths, None)).then_some(label);
         self.files.replace(paths);
         cx.new(|_| DragLabel(label))
     }

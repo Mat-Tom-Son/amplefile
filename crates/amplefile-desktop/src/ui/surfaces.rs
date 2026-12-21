@@ -389,9 +389,10 @@ impl Field {
         column()
             .w_full()
             .min_w_0()
+            .flex_shrink_0()
             .pt(SPACE_12)
             .px(SPACE_12)
-            .pb(SPACE_6)
+            .pb(SPACE_8)
     }
 }
 

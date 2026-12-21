@@ -1,5 +1,6 @@
 //! Drives the shipped window through X11 input. The executable doubles as a
 //! private Claude Code protocol fixture; this proof never spends a model turn.
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
@@ -69,6 +70,7 @@ mod trash_tab;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tray.rs"]
 mod tray;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/watch.rs"]
 mod watch;
 use serde_json::{Value, json};
@@ -986,6 +988,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(not(target_os = "linux"))]
     xd(&["key", "Down"])?;
     xd(&["key", "Tab"])?;
+    #[cfg(target_os = "linux")]
     let appearance_path = format!("{}/", sample.join("appearance").display());
     #[cfg(target_os = "linux")]
     if let Err(error) = wait_until(
@@ -1003,19 +1006,6 @@ fn scenario(evidence: &Path) -> Result<()> {
         )
         .into());
     }
-    #[cfg(not(target_os = "linux"))]
-    xd(&["key", "ctrl+a", "ctrl+c"])?;
-    #[cfg(not(target_os = "linux"))]
-    let completed = long_chat::Clipboard::open()?;
-    #[cfg(not(target_os = "linux"))]
-    wait_until(
-        || {
-            completed
-                .read(b"UTF8_STRING")
-                .is_ok_and(|text| text == appearance_path)
-        },
-        "Tab filled in the absolute folder path",
-    )?;
     xd(&["key", "Return"])?;
     place("appearance")?;
     let inventory = sample.join("build_inventory.py");
@@ -1611,6 +1601,22 @@ fn main() -> Result<()> {
     {
         return peer();
     }
+    if mode.as_deref() == Some(OsStr::new("--hold-test-desktop")) {
+        return engine_lifetime::hold(
+            &PathBuf::from(args.next().ok_or("Missing state")?),
+            &PathBuf::from(args.next().ok_or("Missing ready marker")?),
+            args.next().as_deref() == Some(OsStr::new("--launch")),
+        );
+    }
+    if mode.as_deref() == Some(OsStr::new("--engine-lifetime")) {
+        return engine_lifetime::scenario(
+            &PathBuf::from(args.next().ok_or("Missing Engine executable")?),
+            &PathBuf::from(args.next().ok_or("Missing empty evidence directory")?),
+        );
+    }
+    if !cfg!(target_os = "linux") {
+        return Err("The X11 window scenarios require Linux.".into());
+    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--file-navigation-display")) {
         return file_navigation::scenario(&PathBuf::from(
@@ -1657,19 +1663,6 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing crash evidence directory")?,
         ));
     }
-    if mode.as_deref() == Some(OsStr::new("--hold-test-desktop")) {
-        return engine_lifetime::hold(
-            &PathBuf::from(args.next().ok_or("Missing state")?),
-            &PathBuf::from(args.next().ok_or("Missing ready marker")?),
-            args.next().as_deref() == Some(OsStr::new("--launch")),
-        );
-    }
-    if mode.as_deref() == Some(OsStr::new("--engine-lifetime")) {
-        return engine_lifetime::scenario(
-            &PathBuf::from(args.next().ok_or("Missing Engine executable")?),
-            &PathBuf::from(args.next().ok_or("Missing empty evidence directory")?),
-        );
-    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--trash-display")) {
         return trash_tab::scenario(&PathBuf::from(args.next().ok_or("Missing Trash evidence")?));
@@ -1698,11 +1691,13 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing evidence directory")?,
         ));
     }
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--archives-display")) {
         return archives::scenario(&PathBuf::from(
             args.next().ok_or("Choose a private fixture directory")?,
         ));
     }
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--watch-display")) {
         return watch::scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence folder")?,

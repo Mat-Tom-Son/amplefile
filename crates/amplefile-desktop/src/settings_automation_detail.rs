@@ -115,11 +115,21 @@ fn strings(values: &Value) -> String {
         .join(", ")
 }
 
-fn file_source(source: &Value) -> String {
+fn handoff_selection(source: &Value) -> String {
+    let step = source["step"].as_str().unwrap_or_default();
     let extensions = strings(&source["extensions"]);
+    if extensions.is_empty() {
+        format!("files created or changed by step “{step}”")
+    } else {
+        format!("files matching {extensions} created or changed by step “{step}”")
+    }
+}
+
+fn file_source(source: &Value) -> String {
     match source["kind"].as_str() {
         Some("paths") => strings(&source["paths"]),
         Some("tree") => {
+            let extensions = strings(&source["extensions"]);
             let path = source["path"]
                 .as_str()
                 .filter(|path| !path.is_empty())
@@ -136,15 +146,11 @@ fn file_source(source: &Value) -> String {
             }
         }
         _ => {
-            let step = source["step"].as_str().unwrap_or_default();
-            let extensions = if extensions.is_empty() {
-                extensions
-            } else {
-                format!(" matching {extensions}")
-            };
+            let selection = handoff_selection(source);
             let files = source["maxFiles"].as_u64().unwrap_or(0);
+            let noun = if files == 1 { "file" } else { "files" };
             let size = crate::places::bytes(source["maxTotalBytes"].as_u64().unwrap_or(0));
-            format!("Files created by {step}{extensions} · up to {files} files / {size}")
+            format!("Copy {selection} · up to {files} {noun} / {size}")
         }
     }
 }
@@ -231,10 +237,11 @@ pub(in crate::settings) fn inspect(
             let source = &step["source"];
             captions.push(format!("Copy Files · {from} → {to}"));
             captions.push(format!("{} into {into}", file_source(source)));
-            if source["kind"] == "step-created-files"
-                && let Some(step) = source["step"].as_str()
-            {
-                residuals.push(format!("Standing channel: whatever step {step}’s turn writes is copied into {to} on every run."));
+            if source["kind"] == "step-created-files" {
+                let selection = handoff_selection(source);
+                residuals.push(format!(
+                    "On every run, AmpleFile automatically copies {selection} from {from} into {to} within the limits shown above."
+                ));
             }
             continue;
         }
@@ -318,13 +325,28 @@ mod tests {
                 .iter()
                 .any(|line| line == "Uses fast (codex) for this step")
         );
-        assert!(
-            sections[3]
-                .lines
-                .iter()
-                .any(|line| line.starts_with("Files created by write · up to 3 files"))
-        );
-        assert!(sections[4].lines[0].ends_with("into Final on every run."));
+        assert!(sections[3].lines.iter().any(|line| {
+            line.starts_with("Copy files created or changed by step “write” · up to 3 files")
+        }));
+        assert!(sections[4].lines[0].contains("from Drafts into Final"));
+    }
+
+    #[test]
+    fn handoff_filter_is_visible_in_both_the_step_and_the_recurring_copy_notice() {
+        let detail = json!({"steps":[{
+            "kind":"files", "fromConnectedFolderName":"North", "toConnectedFolderName":"South",
+            "source":{"kind":"step-created-files","step":"tally","extensions":[".csv"],
+                "maxFiles":1,"maxTotalBytes":4096}, "to":"Inbox"
+        }]});
+        let sections = inspect(&detail, &Value::Null, &Value::Null);
+        let selection = "files matching .csv created or changed by step “tally”";
+        let caption = &sections[0].lines[1];
+        assert!(caption.contains(selection));
+        assert!(caption.contains("up to 1 file /"));
+        assert!(caption.ends_with("into Inbox"));
+        let notice = &sections[1].lines[0];
+        assert!(notice.contains(selection));
+        assert!(notice.contains("from North into South"));
     }
 
     #[test]

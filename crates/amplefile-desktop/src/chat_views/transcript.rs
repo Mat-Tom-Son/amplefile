@@ -46,6 +46,11 @@ impl FileManager {
                 cx.notify();
             }));
         if self.chat.opening || self.chat.unavailable || self.chat.transcript.len() == 0 {
+            let show_hint = !self.chat.opening
+                && !self.chat.unavailable
+                && !self.chat.models.open
+                && !self.chat.models.context_open
+                && !self.worker_mentions_open();
             return log
                 .relative()
                 .children(self.transcript_announcement())
@@ -59,13 +64,37 @@ impl FileManager {
                         "This Chat is unavailable. Choose another Chat in the sidebar.",
                     ))
                 })
-                .when(
-                    !self.chat.opening && !self.chat.unavailable && !self.agent,
-                    |log| {
-                        log.child(glyph(true, true, 52.))
-                            .child(self.nav.place_name())
-                    },
-                );
+                .when(show_hint && self.agent, |log| {
+                    let hint = if self.chat.models.needs_setup() {
+                        "Set up AI to start a Chat."
+                    } else if self.sidebar.folders.is_empty() {
+                        "Drop a file here to include it in your message."
+                    } else {
+                        "Type @ to choose a Worker or drop a file here."
+                    };
+                    let ui = crate::appearance::ui();
+                    log.child(
+                        amplefile_desktop::ui::icons::glyph("sparkle", SPACE_24)
+                            .text_color(ui.palette.link),
+                    )
+                    .child(semantics::text(
+                        "agent-welcome",
+                        "AmpleFile Agent",
+                        ui.metrics
+                            .text(div(), Text::Title)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("AmpleFile Agent"),
+                    ))
+                    .child(semantics::text(
+                        "agent-welcome-hint",
+                        hint,
+                        caption(hint).text_center(),
+                    ))
+                })
+                .when(show_hint && !self.agent, |log| {
+                    log.child(glyph(true, true, 52.))
+                        .child(self.nav.place_name())
+                });
         }
         let viewport = if self.agent {
             f32::from(window.viewport_size().width)
@@ -76,7 +105,9 @@ impl FileManager {
         let content = if self.chat.transcript.virtualized() {
             let list = gpui::list(
                 self.chat.transcript.list.clone(),
-                cx.processor(|this, i, w, cx| this.transcript_line(i, gpui::Pixels::ZERO, w, cx)),
+                cx.processor(|this, i, w, cx| {
+                    this.transcript_line(i, gpui::Pixels::ZERO, None, w, cx)
+                }),
             )
             .flex_1()
             .min_h_0();
@@ -87,35 +118,46 @@ impl FileManager {
                 .track_scroll(&self.chat.transcript.compact_scroll)
                 .overflow_y_scroll()
                 .scrollbar_width(gutter)
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                .on_scroll_wheel(cx.listener(|view, _, _, cx| {
+                    view.chat.transcript.cancel_resume();
+                    cx.notify();
+                }))
                 .pt(if self.agent { SPACE_9 } else { SPACE_10 })
                 .pb(SPACE_9);
+            let mut pending = Vec::new();
             for i in 0..self.chat.transcript.len() {
-                log = log.child(self.transcript_line(i, gutter, window, cx));
+                log = log.child(self.transcript_line(i, gutter, Some(&mut pending), window, cx));
             }
-            self.chat.transcript.compact_view(log, self.agent, gutter)
+            self.chat
+                .transcript
+                .compact_view(log, self.agent, gutter, pending)
         };
         column()
             .id("transcript-shell")
             .relative()
             .flex_1()
             .min_h_0()
-            .child(content)
+            .child(
+                column()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(content)
+                    .child(self.chat.transcript.scrollbar()),
+            )
             .children(self.transcript_announcement())
             .when(self.chat.transcript.away_from_latest(), |log| {
-                let jump = div()
-                    .absolute()
-                    .right(CHAT_HEADING_ACTION)
-                    .bottom(SPACE_10)
-                    .child(
-                        Button::new("jump-to-latest")
-                            .compact()
-                            .label("↓ Latest")
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.chat.transcript.end();
-                                cx.notify();
-                            })),
-                    );
+                let jump = row().flex_shrink_0().justify_center().py(SPACE_6).child(
+                    Button::new("jump-to-latest")
+                        .design(amplefile_desktop::ui::ButtonSize::Compact)
+                        .label("↓ Latest")
+                        .accessible_as(Role::Button, "Jump to Latest Message")
+                        .on_click(cx.listener(|v, _, w, cx| {
+                            v.chat.transcript.focus.focus(w);
+                            v.chat.transcript.end();
+                            cx.notify();
+                        })),
+                );
                 let jump = if crate::appearance::reduce_motion() {
                     jump.into_any_element()
                 } else {
@@ -152,6 +194,7 @@ impl FileManager {
         &mut self,
         index: usize,
         gutter: gpui::Pixels,
+        pending: Option<&mut Vec<Entity<crate::chat_prose::Prose>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -178,6 +221,7 @@ impl FileManager {
         let mut file_message = None;
         let mut landing = None;
         let mut child_links = None;
+        let mut question = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
             Line::Work => {
@@ -217,7 +261,9 @@ impl FileManager {
                 }
                 steered = m.details.get("delivery").is_some_and(|v| v == "steer");
                 interruption = self.saved_interruption(m, latest, cx);
-                steps = self.saved_steps(m, cx);
+                let reply = crate::chat_steps::saved_reply(m);
+                let text = reply.text.to_owned();
+                steps = self.saved_steps(m, reply, cx);
                 if m.role == "assistant" {
                     child_links = self
                         .chat
@@ -244,7 +290,7 @@ impl FileManager {
                 (
                     m.id.clone(),
                     m.role == "user",
-                    crate::chat_interruptions::saved_reply_text(m).to_owned(),
+                    text,
                     chrono::DateTime::parse_from_rfc3339(&m.created_at)
                         .ok()
                         .map(|time| time.to_utc()),
@@ -279,13 +325,23 @@ impl FileManager {
             }
             Line::Reply(i) => {
                 let t = &self.chat.turns[i];
-                if t.tools.iter().all(|tool| tool.image.is_some()) {
-                    child_links = self.child_links(Some(t.request.id), cx);
-                }
+                child_links = self.child_links(Some(t.request.id), cx);
+                let text = if let Some(message) = t.presented_reply() {
+                    let reply = crate::chat_steps::saved_reply(&message);
+                    let text = reply.text.to_owned();
+                    steps = self.saved_steps(&message, reply, cx);
+                    text
+                } else {
+                    if t.tools.iter().any(|tool| tool.image.is_none()) {
+                        steps = self.live_steps(t, cx);
+                        question = self.child_question(t, cx);
+                    }
+                    t.reply.clone()
+                };
                 (
                     t.assistant_message_id(),
                     false,
-                    t.reply.clone(),
+                    text,
                     t.ended_at_ms
                         .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms as i64)),
                 )
@@ -330,13 +386,14 @@ impl FileManager {
                     },
                 );
                 let id = turn.assistant_message_id();
+                let status = if let Some(question) = self.child_question(turn, cx) {
+                    row().pt(SPACE_8).child(question)
+                } else {
+                    crate::chat_steps::turn_steps(&id, div().child(working), true)
+                };
                 let row = Transcript::assistant(wrap, self.agent)
                     .children(self.child_links(Some(turn.request.id), cx))
-                    .child(crate::chat_steps::turn_steps(
-                        &id,
-                        div().child(working),
-                        true,
-                    ));
+                    .child(status);
                 return row
                     .when_some(
                         self.chat.transcript.reply_entrance.sample(&id, 8., window),
@@ -352,7 +409,11 @@ impl FileManager {
                         row.pt(SPACE_7 + SPACE_12)
                     })
                     .children(self.live_steps(turn, cx))
-                    .children(self.child_links(Some(turn.request.id), cx));
+                    .children(self.child_links(Some(turn.request.id), cx))
+                    .children(
+                        self.child_question(turn, cx)
+                            .map(|button| row().pt(SPACE_8).child(button)),
+                    );
                 return row
                     .when_some(
                         self.chat.transcript.reply_entrance.sample(&id, 8., window),
@@ -371,7 +432,8 @@ impl FileManager {
             }
         };
         let (id, user, content, timestamp) = text;
-        let files = file_message.and_then(|index| self.reply_files(index, cx));
+        let files = file_message
+            .and_then(|index| self.reply_files(index, gpui::Pixels::from(available), cx));
         let content: SharedString = content.into();
         let mut text_width = (available - f32::from(SPACE_4)).max(1.);
         if user {
@@ -410,6 +472,11 @@ impl FileManager {
         };
         let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
         let body = crate::chat_prose::message(&id, content.clone(), text_width, links, window, cx);
+        if let Some(pending) = pending
+            && body.read(cx).waiting_for_layout()
+        {
+            pending.push(body.clone());
+        }
         let paragraph_margin = if self.agent {
             0.
         } else {
@@ -447,6 +514,7 @@ impl FileManager {
             .children(chips)
             .children(steps)
             .children(child_links)
+            .children(question.map(|button| row().pt(SPACE_8).child(button)))
             .when(!content.is_empty(), |message| {
                 message.child(
                     Description::new(

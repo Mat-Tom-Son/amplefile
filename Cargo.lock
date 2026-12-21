@@ -183,9 +183,11 @@ version = "0.1.0"
 dependencies = [
  "amplefile-sync",
  "base64 0.22.1",
+ "cc",
  "chrono",
  "core-foundation 0.10.0",
  "core-graphics 0.24.0",
+ "foreign-types",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -265,6 +267,7 @@ dependencies = [
  "amplefile-platform",
  "async-channel 2.5.0",
  "base64 0.22.1",
+ "block2 0.6.2",
  "chrono",
  "gpui",
  "gpui-component",
@@ -277,6 +280,10 @@ dependencies = [
  "memmap2",
  "nix 0.29.0",
  "notify",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers",
  "percent-encoding",
  "raw-window-handle",
  "regex",
@@ -383,6 +390,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "amplefile-sync"
+version = "0.1.0"
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -390,10 +401,6 @@ checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "amplefile-sync"
-version = "0.1.0"
 
 [[package]]
 name = "anstream"
@@ -5049,11 +5056,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers",
 ]
 
 [[package]]
@@ -5194,6 +5203,16 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

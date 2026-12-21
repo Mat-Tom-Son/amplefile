@@ -62,7 +62,7 @@ mod menus;
 mod models;
 mod motion;
 mod navigation;
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", path = "open_with_mac.rs")]
 mod open_with;
 mod panel_search;
 mod panes;

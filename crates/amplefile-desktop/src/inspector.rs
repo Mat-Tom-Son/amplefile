@@ -33,8 +33,11 @@ fn heading(title: impl Into<SharedString>) -> Div {
 
 fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) -> Div {
     let ui = crate::appearance::ui();
+    let tooltip = name.clone();
     let title = ItemInfo::title(ui, name.clone(), preview)
-        .font_family(crate::appearance::interface_semibold_family());
+        .font_family(crate::appearance::interface_semibold_family())
+        .id("info-title")
+        .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
     let summary = ItemInfo::summary(ui, detail.clone(), preview);
     let labels = column()
         .w_full()
@@ -181,7 +184,13 @@ impl FileManager {
                     .child(semantics::text(
                         ("selected-info", i),
                         entry.name.clone(),
-                        div().flex_1().truncate().child(entry.name.clone()),
+                        crate::appearance::ui()
+                            .file_label(
+                                entry.name.clone(),
+                                tokens::Text::Body,
+                                entry.kind == EntryKind::Folder,
+                            )
+                            .flex_1(),
                     ))
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );
@@ -314,14 +323,20 @@ impl FileManager {
                                         .flex_1()
                                         .min_w_0()
                                         .child(
-                                            div()
-                                                .w_full()
-                                                .truncate()
-                                                .child(places::folder_name(path)),
+                                            crate::appearance::ui()
+                                                .file_label(
+                                                    places::folder_name(path),
+                                                    tokens::Text::Body,
+                                                    false,
+                                                )
+                                                .w_full(),
                                         )
-                                        .children(
-                                            directory.map(|s| caption(s).w_full().truncate()),
-                                        ),
+                                        .children(directory.map(|s| {
+                                            crate::appearance::ui()
+                                                .ellipsis(s, tokens::Text::Compact)
+                                                .w_full()
+                                                .text_color(rgb(MUTED))
+                                        })),
                                 )
                                 .tooltip(move |_, cx| crate::controls::tooltip(title.clone(), cx)),
                             cx.listener(move |v, _, w, cx| {

@@ -304,6 +304,33 @@ pub fn append_automatic_title(
     source_message: &str,
     message: &ChatMessage,
 ) -> crate::CoreResult<bool> {
+    append_title_at(
+        &pinned_metadata(root, folder_id)?,
+        chat_id,
+        source_message,
+        message,
+    )
+}
+
+/// Agent Chats have no Connected Folder identity. Only open existing,
+/// machine-local metadata, even if a title finishes after deletion.
+pub fn append_automatic_agent_title(
+    state: &Path,
+    chat_id: &str,
+    source_message: &str,
+    message: &ChatMessage,
+) -> crate::CoreResult<bool> {
+    let management = child_dir(&root_dir(state)?, "management")?;
+    let metadata = child_dir(&management, ".amplefile")?;
+    append_title_at(&metadata, chat_id, source_message, message)
+}
+
+fn append_title_at(
+    metadata: &OwnedFd,
+    chat_id: &str,
+    source_message: &str,
+    message: &ChatMessage,
+) -> crate::CoreResult<bool> {
     if message.kind.as_deref() != Some("conversation_title")
         || message.role != "system"
         || !matches!(
@@ -313,12 +340,7 @@ pub fn append_automatic_title(
     {
         return Err(invalid("Expected an automatic Chat title event.").into());
     }
-    append_at(
-        &pinned_metadata(root, folder_id)?,
-        chat_id,
-        message,
-        Some(source_message),
-    )
+    append_at(metadata, chat_id, message, Some(source_message))
 }
 
 pub fn append_agent_chat_message(

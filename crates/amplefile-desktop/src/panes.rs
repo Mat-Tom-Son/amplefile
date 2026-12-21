@@ -113,9 +113,45 @@ impl Panes {
     }
 }
 
+// Constrain the rendered panes without overwriting either saved preference.
+// At minimum window width the center gets the remaining 302 points.
+fn sidebar_width(window: f32, preferred: f32, inspector: bool) -> f32 {
+    let reserved = if inspector {
+        Pane::Inspector.limits().0
+    } else {
+        0.
+    };
+    let room = window - reserved - f32::from(tokens::FILE_PANE_MIN_WIDTH);
+    preferred.min(room).max(Pane::Sidebar.limits().0)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn narrowing_a_window_keeps_room_for_the_file_toolbar() {
+        for width in [740., 780., 810., 880., 920., 1200., 1600.] {
+            for saved in [168., 228., 320., 360.] {
+                let sidebar = sidebar_width(width, saved, true);
+                let panel = 600_f32.min(width - sidebar - 360.).max(270.);
+                assert!((168.0..=saved).contains(&sidebar));
+                assert!(width - sidebar - panel >= (width - 438.).min(360.));
+                assert_eq!(sidebar_width(width, saved, false), saved);
+                if width >= 990. {
+                    assert_eq!(sidebar, saved);
+                }
+            }
+        }
+    }
+}
+
 impl FileManager {
-    pub(super) fn side_width(&self, _: &Window) -> f32 {
-        self.chrome.panes.preferred(Pane::Sidebar)
+    pub(super) fn side_width(&self, window: &Window) -> f32 {
+        sidebar_width(
+            window.viewport_size().width.into(),
+            self.chrome.panes.preferred(Pane::Sidebar),
+            self.inspector.visible,
+        )
     }
 
     pub(super) fn panel_width(&self, window: &Window) -> f32 {

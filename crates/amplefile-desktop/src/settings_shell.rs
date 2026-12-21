@@ -52,13 +52,17 @@ fn close() -> impl IntoElement {
         .press(button, |_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
-    pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_page_tab(&self, page: Page, w: &mut Window) {
         if let Some(i) = Page::ALL.iter().position(|p| *p == page)
             && let Some(tab) = self.navigation.tabs.get(i)
         {
             tab.focus(w);
             self.navigation.scroll.scroll_to_item(i);
         }
+    }
+
+    pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        self.focus_page_tab(page, w);
         self.load(page, false, cx);
     }
     pub(super) fn update_navigation_layout(&mut self, w: &mut Window, cx: &Context<Self>) {
@@ -117,6 +121,9 @@ impl Settings {
             )
             .when(self.navigation.keyboard_focus, |tab| {
                 SettingsPane::tab_focus(ui, tab)
+            })
+            .when(narrow, |tab| {
+                tab.tooltip(move |_, cx| crate::controls::tooltip(page.label(), cx))
             })
             .track_focus(&focus.clone().tab_stop(selected))
             .on_click({

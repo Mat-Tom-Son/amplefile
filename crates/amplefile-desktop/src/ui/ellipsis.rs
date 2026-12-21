@@ -3,7 +3,7 @@ use gpui::{
     IntoElement, LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign, TextStyle, Window,
     size,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -13,13 +13,58 @@ pub(super) struct Mark {
     pub color: Hsla,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trim {
+    Start,
+    End,
+    Filename,
+    Folder,
+    Command,
+}
+
+/// A single-file command includes the closing quote in its visible suffix.
+/// Commands with no quoted filename use normal trailing truncation.
+fn command_suffix(label: &str) -> &str {
+    let Some((_, name)) = label.strip_suffix('”').and_then(|s| s.split_once('“')) else {
+        return "";
+    };
+    &label[label.len() - '”'.len_utf8() - file_suffix(name).len()..]
+}
+
+// Keep the distinguishing end of a folder name. Prefer a complete final
+// word or qualifier, falling back to the shaped cluster for unbroken names.
+fn folder_suffix(name: &str, start: usize) -> &str {
+    let Some(tail) = name.get(start..) else {
+        return "";
+    };
+    let boundary = tail.find([' ', '/', '-', '—', '–', '_', '·']);
+    match boundary {
+        Some(i) if !tail[i..].trim().is_empty() => &tail[i..],
+        _ => tail,
+    }
+}
+
+fn file_suffix(name: &str) -> &str {
+    if !name.contains("://")
+        && let Some((stem, ext)) = name.rsplit_once('.')
+        && !stem.is_empty()
+        && (1..=8).contains(&ext.len())
+        && ext.bytes().all(|c| c.is_ascii_alphanumeric())
+    {
+        &name[stem.len()..]
+    } else {
+        ""
+    }
+}
+
 /// Fit the shaped label to its final width. Measuring the intrinsic width
 /// first lets flexbox allocate space without turning an intrinsic measurement
 /// into a cached, clipped paint result.
 pub(super) struct Ellipsis {
     pub text: SharedString,
-    pub trim_start: bool,
+    pub trim: Trim,
     pub mark: Option<Mark>,
+    pub clipped: Option<Rc<Cell<bool>>>,
 }
 
 impl IntoElement for Ellipsis {
@@ -87,7 +132,7 @@ impl LabelLayout {
     fn fit(
         &self,
         width: Pixels,
-        trim_start: bool,
+        trim: Trim,
         trim_spaces: bool,
         window: &Window,
     ) -> Option<ShapedLine> {
@@ -99,6 +144,33 @@ impl LabelLayout {
             return None;
         }
 
+        let trim_start = trim == Trim::Start;
+        let mut suffix = match trim {
+            Trim::Filename => file_suffix(&self.line.text),
+            Trim::Folder => {
+                let room = (width - ellipsis.width) * 0.4;
+                let cut = self.line.closest_index_for_x(self.line.width - room);
+                folder_suffix(&self.line.text, cut)
+            }
+            Trim::Command => command_suffix(&self.line.text),
+            _ => "",
+        };
+        // In very narrow cells the start of a name still matters more
+        // than a bare extension. Fall back to trailing truncation there.
+        if !suffix.is_empty() {
+            let minimum = Self::shape(
+                &self.style,
+                self.font_size,
+                format!("…{suffix}").into(),
+                None,
+                window,
+            );
+            if minimum.width + self.font_size * 2. > width {
+                suffix = "";
+            }
+        }
+        let trim_spaces = trim_spaces || trim == Trim::Folder;
+        let end = self.line.text.len() - suffix.len();
         // A shaped glyph carries its UTF-8 cluster offset. Keeping complete
         // clusters preserves ligatures and combining sequences at the cut.
         let mut cuts: Vec<_> = self
@@ -107,7 +179,7 @@ impl LabelLayout {
             .iter()
             .flat_map(|run| &run.glyphs)
             .map(|glyph| glyph.index)
-            .filter(|index| *index != 0 && self.line.text.is_char_boundary(*index))
+            .filter(|index| *index != 0 && *index < end && self.line.text.is_char_boundary(*index))
             .collect();
         cuts.sort_unstable();
         cuts.dedup();
@@ -132,7 +204,7 @@ impl LabelLayout {
                 } else {
                     prefix
                 };
-                (format!("{prefix}…"), prefix.len())
+                (format!("{prefix}…{suffix}"), prefix.len())
             };
             let mark = self.mark.as_ref().and_then(|mark| {
                 let range = if trim_start {
@@ -210,7 +282,10 @@ impl Element for Ellipsis {
         window: &mut Window,
         _: &mut App,
     ) -> Option<ShapedLine> {
-        layout.fit(bounds.size.width, self.trim_start, false, window)
+        if let Some(clipped) = &self.clipped {
+            clipped.set(layout.line.width > bounds.size.width);
+        }
+        layout.fit(bounds.size.width, self.trim, false, window)
     }
 
     fn paint(
@@ -233,6 +308,13 @@ impl Element for Ellipsis {
             };
             if layout.mark.is_some() {
                 let _ = line.paint_background(origin, layout.line_height, window, cx);
+            }
+            // Hover and press colors are resolved after measurement.
+            // Keep the fitted glyphs and apply the final foreground.
+            let style = window.text_style();
+            if layout.mark.is_none() && layout.style.color != style.color {
+                *line =
+                    LabelLayout::shape(&style, layout.font_size, line.text.clone(), None, window);
             }
             if let Err(error) = line.paint(origin, layout.line_height, window, cx) {
                 eprintln!("Could not paint a control label: {error}");
@@ -270,7 +352,7 @@ impl LabelLayout {
             (cut > 0 && text.is_char_boundary(cut)).then_some(cut)
         });
         let Some(cut) = cut else {
-            return [self.fit(width, false, true, window), None];
+            return [self.fit(width, Trim::End, true, window), None];
         };
         let first = Self::shape(
             &self.style,
@@ -292,7 +374,7 @@ impl LabelLayout {
             line_height: self.line_height,
             mark: None,
         };
-        [Some(first), rest.fit(width, false, true, window)]
+        [Some(first), rest.fit(width, Trim::End, true, window)]
     }
 }
 
@@ -432,6 +514,45 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod filename_tests {
+    use super::{command_suffix, file_suffix, folder_suffix};
+
+    #[test]
+    fn long_folders_keep_distinguishing_qualifiers_and_unicode() {
+        let label = "Volunteer Scheduling — West";
+        assert_eq!(folder_suffix(label, 17), " — West");
+        assert_eq!(folder_suffix("Harbor/Docs", 5), "/Docs");
+        assert_eq!(folder_suffix("North_Gate", 3), "_Gate");
+        assert_eq!(folder_suffix("Guide🧭西", 5), "🧭西");
+        assert_eq!(folder_suffix("Guide🧭西", 6), "");
+    }
+
+    #[test]
+    fn a_clipped_command_keeps_its_filename_ending() {
+        assert_eq!(command_suffix("Copy “river 🦊.PDF”"), ".PDF”");
+        assert_eq!(command_suffix("Cut “untitled”"), "”");
+        assert_eq!(command_suffix("Compress “.env”"), "”");
+        assert_eq!(command_suffix("Copy 5 Items"), "");
+        assert_eq!(command_suffix("Open folder.jpg"), "");
+    }
+
+    #[test]
+    fn visible_suffix_keeps_the_original_spelling() {
+        assert_eq!(file_suffix("notes.🦊.PDF"), ".PDF");
+        assert_eq!(file_suffix("review.tar.gz"), ".gz");
+        for name in [
+            ".env",
+            "draft.",
+            "file.txt ",
+            "https://example.net",
+            "file.extraordinary",
+        ] {
+            assert_eq!(file_suffix(name), "");
         }
     }
 }

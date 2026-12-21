@@ -395,7 +395,7 @@ fn check_references(
 ) -> crate::EngineResult<Vec<String>> {
     let mut checked = Vec::new();
     for raw in paths {
-        let path = Path::new(raw.trim());
+        let path = Path::new(&raw);
         let absolute = if path.is_absolute() {
             let parent = path
                 .parent()
@@ -511,8 +511,7 @@ impl crate::Engine {
         }
         let requested = args["path"]
             .as_str()
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
+            .filter(|path| !path.trim().is_empty())
             .map(|path| path.replace('\\', "/"));
         let requested = requested.as_deref();
         if let Some(path) = requested {
@@ -529,9 +528,9 @@ impl crate::Engine {
         let publish = requested.filter(|_| args["temporary"] != true);
         #[cfg(not(target_os = "linux"))]
         if publish.is_some() && r.is_agent {
-            return Err(invalid(
-                "Save pictures into a Connected Folder through its Worker.",
-            ));
+            return Err(
+                invalid("Save pictures into a Connected Folder through its Worker.").into(),
+            );
         }
         if let Some(path) = publish
             && registry.context(&r.request.cwd.join(path)).map(|f| &f.id)

@@ -230,11 +230,15 @@ impl Graph {
             self.result_files(record, &mut files, &mut registry)?
         };
         let mut children = Vec::new();
-        for child in record
-            .child_request_ids
-            .iter()
-            .filter_map(|id| self.records.get(id))
-        {
+        let mut had_questions = record.question_ids.iter().next().is_some();
+        for child in self.descendants(record) {
+            had_questions |= child.question_ids.iter().next().is_some();
+            // The Agent shows the complete assignment, including a Worker's
+            // handoff. A folder's Chat still sees only its direct children.
+            if folder != "amplefile-agent" && child.parent_request_id.as_deref() != Some(request_id)
+            {
+                continue;
+            }
             children.push(WorkChild {
                 title: self
                     .folder_name(child, &mut registry)
@@ -278,7 +282,7 @@ impl Graph {
             can_stop,
             can_continue,
             can_reply,
-            had_questions: self.family_had_questions(record),
+            had_questions,
             question_count: self
                 .waiting_questions(record)
                 .filter(|question| question.respondent.as_deref() == Some("person"))
@@ -302,24 +306,26 @@ impl Graph {
         }))
     }
 
-    fn family_had_questions(&self, root: &RequestRecord) -> bool {
-        let mut work = vec![root];
-        let mut visited = HashSet::new();
-        while let Some(record) = work.pop() {
-            if !visited.insert(record.request_id.as_deref()) {
-                continue;
+    fn descendants<'a>(
+        &'a self,
+        root: &'a RequestRecord,
+    ) -> impl Iterator<Item = &'a RequestRecord> {
+        let mut work = std::collections::VecDeque::from([root]);
+        let mut visited = HashSet::from([root.request_id.as_deref()]);
+        std::iter::from_fn(move || {
+            let record = work.pop_front()?;
+            for id in record.child_request_ids.iter() {
+                if let Some(child) = self.records.get(id)
+                    && child.root_id == root.root_id
+                    && child.parent_request_id == record.request_id
+                    && visited.insert(child.request_id.as_deref())
+                {
+                    work.push_back(child);
+                }
             }
-            if record.question_ids.iter().next().is_some() {
-                return true;
-            }
-            work.extend(
-                record
-                    .child_request_ids
-                    .iter()
-                    .filter_map(|id| self.records.get(id)),
-            );
-        }
-        false
+            Some(record)
+        })
+        .skip(1)
     }
 
     fn folder_name<'a>(
@@ -376,6 +382,63 @@ impl Graph {
         }
         Ok(envelope.summary.as_deref().map(str::to_owned))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn agent_work_includes_nested_handoff_reports_but_workers_only_see_direct_results() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(tmp.path()).unwrap();
+    let mut graph = Graph::open(&store, None).unwrap();
+    let root = id("req", Uuid::new_v4());
+    let north = id("req", Uuid::new_v4());
+    let south = id("req", Uuid::new_v4());
+    let packing = id("req", Uuid::new_v4());
+    let unrelated = id("req", Uuid::new_v4());
+    for (key, parent, folder, children) in [
+        (&root, None, None, vec![&north, &unrelated]),
+        (&north, Some(&root), Some("North"), vec![&south, &south]),
+        (&south, Some(&north), Some("South"), vec![&packing]),
+        (&packing, Some(&south), Some("Packing"), vec![]),
+        (&unrelated, Some(&root), Some("Outside"), vec![]),
+    ] {
+        let result = id("res", Uuid::new_v4());
+        let mut record: RequestRecord = serde_json::from_value(json!({
+            "requestId": key, "parentRequestId": parent, "childRequestIds": children,
+            "rootId": if key == &unrelated { &unrelated } else { &root },
+            "owner":{"connectedFolderId":folder,"connectedFolderName":folder,"conversationId":"chat"},
+            "kind":if folder.is_some() { "worker" } else { "agent" },
+            "state":"done", "turns":[{"taskId":Uuid::new_v4(),"state":"succeeded"}]
+        })).unwrap();
+        if folder.is_some() {
+            let dir = graph.base.join("results").join(key);
+            std::fs::create_dir_all(&dir).unwrap();
+            let data = json!({"envelope":{"files":[{"path":"report.csv"}]}});
+            std::fs::write(dir.join(format!("{result}.json")), data.to_string()).unwrap();
+            record.results = vec![ResultReference {
+                result_id: result.into(),
+                ..Default::default()
+            }]
+            .into();
+        }
+        graph.records.insert(key.clone(), record);
+    }
+    let view = |scope| graph.chat_work(scope, "chat", true).unwrap().unwrap();
+    let agent = view("amplefile-agent");
+    assert_eq!(agent.children.len(), 3);
+    assert_eq!(
+        agent
+            .files
+            .iter()
+            .map(|f| f.connected_folder_name.as_str())
+            .collect::<Vec<_>>(),
+        ["North", "South", "Packing"]
+    );
+    let worker = view("North");
+    assert_eq!(worker.children.len(), 1);
+    assert_eq!(worker.files.len(), 2);
+    assert_eq!(worker.files[1].connected_folder_id, "South");
 }
 
 impl Engine {

@@ -660,7 +660,7 @@ impl Read for FrameReader<'_> {
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::TimedOut, "Engine frame read timed out")
                 })?;
-            self.stream.set_read_timeout(Some(remaining))?;
+            amplefile_platform::unix_socket::set_read_timeout(self.stream, remaining)?;
         }
         self.stream.read(bytes).map_err(|error| {
             if self.deadline.is_some() && error.kind() == io::ErrorKind::WouldBlock {

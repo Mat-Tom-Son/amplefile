@@ -42,17 +42,18 @@ fn validate_folder(v: &Value, key: &str) -> crate::EngineResult<()> {
     Ok(())
 }
 pub(crate) fn relative(s: &str, root: bool) -> crate::EngineResult<()> {
-    TargetPaths::Stored.normalize(s, root).map(drop)
+    DeclarationPolicy::Stored.normalize_path(s, root).map(drop)
 }
 
 #[derive(Clone, Copy)]
-enum TargetPaths {
+enum DeclarationPolicy {
     New,
     Stored,
+    Execution,
 }
 
-impl TargetPaths {
-    fn normalize(self, path: &str, root: bool) -> crate::EngineResult<Cow<'_, str>> {
+impl DeclarationPolicy {
+    fn normalize_path(self, path: &str, root: bool) -> crate::EngineResult<Cow<'_, str>> {
         if matches!(self, Self::New) {
             return normalize_target_path(path, root);
         }
@@ -138,7 +139,7 @@ fn extensions(v: &Value) -> crate::EngineResult<()> {
     }
     Ok(())
 }
-fn tree(v: &Value, root: bool, paths: TargetPaths) -> crate::EngineResult<()> {
+fn tree(v: &Value, root: bool, policy: DeclarationPolicy) -> crate::EngineResult<()> {
     keys(v, &["kind", "path", "extensions", "recursive"])?;
     if v["kind"] != "tree" || !v["recursive"].is_boolean() {
         return Err(invalid("Invalid tree selector.").into());
@@ -146,7 +147,7 @@ fn tree(v: &Value, root: bool, paths: TargetPaths) -> crate::EngineResult<()> {
     let path = v["path"]
         .as_str()
         .ok_or_else(|| invalid("Invalid folder selector."))?;
-    paths.normalize(path, root)?;
+    policy.normalize_path(path, root)?;
     if (path.is_empty() || path == ".") && v["recursive"] != false {
         return Err(invalid("A top-level watch cannot be recursive.").into());
     }
@@ -172,22 +173,40 @@ pub(crate) fn placeholders(text: &str) -> crate::EngineResult<Vec<(&str, &str)>>
     Ok(refs)
 }
 pub(crate) fn normalize(v: Value) -> crate::EngineResult<Value> {
-    normalize_declaration(v, TargetPaths::New)
+    normalize_declaration(v, DeclarationPolicy::New)
 }
 
 pub(crate) fn normalize_stored(v: Value) -> crate::EngineResult<Value> {
-    normalize_declaration(v, TargetPaths::Stored)
+    normalize_declaration(v, DeclarationPolicy::Stored)
 }
 
-fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResult<Value> {
-    fn clean_definition(def: &mut Value, policy: TargetPaths) -> crate::EngineResult<()> {
+pub(crate) fn normalize_for_run(v: Value) -> crate::EngineResult<Value> {
+    normalize_declaration(v, DeclarationPolicy::Execution)
+}
+
+fn valid_step_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.as_bytes()[0].is_ascii_alphanumeric()
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+pub(crate) fn created_files_step(name: &str) -> Option<&str> {
+    name.strip_prefix("steps.")?
+        .strip_suffix(".createdFiles")
+        .filter(|id| valid_step_id(id))
+}
+
+fn normalize_declaration(mut v: Value, policy: DeclarationPolicy) -> crate::EngineResult<Value> {
+    fn clean_definition(def: &mut Value, policy: DeclarationPolicy) -> crate::EngineResult<()> {
         fn clean_path(
             value: &mut Value,
             root: bool,
-            policy: TargetPaths,
+            policy: DeclarationPolicy,
         ) -> crate::EngineResult<()> {
             if let Some(path) = value.as_str() {
-                let path = policy.normalize(path, root)?;
+                let path = policy.normalize_path(path, root)?;
                 if let Cow::Owned(path) = path {
                     *value = json!(path);
                 }
@@ -268,7 +287,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
             return Err(invalid("Automation name exceeds 120 characters.").into());
         }
         v["name"] = name.into();
-        clean_definition(&mut v["automation"], paths)?;
+        clean_definition(&mut v["automation"], policy)?;
         let id = format!("automation-{}", &digest(&v)?[..16]);
         v = json!({
             "kind": "amplefile.automation",
@@ -303,7 +322,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
         return Err(invalid("Invalid Automation declaration.").into());
     }
     let version = number(&v, "version", 1, 6)?;
-    clean_definition(&mut v, paths)?;
+    clean_definition(&mut v, policy)?;
     if let Some(id) = v["id"].as_str() {
         v["id"] = id.trim().to_ascii_lowercase().into();
     }
@@ -341,7 +360,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
                 ],
             )?;
             validate_folder(tr, "connectedFolder")?;
-            tree(&tr["watch"], version >= 6, paths)?;
+            tree(&tr["watch"], version >= 6, policy)?;
             number(tr, "debounceSeconds", 1, 3600)?;
             number(tr, "cooldownMinutes", 0, 10080)?;
             if tr.get("ifMissed").is_some()
@@ -361,13 +380,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
         .ok_or_else(|| invalid("An Automation needs at least one step."))?;
     for step in steps {
         let id = field(step, "id")?;
-        if id.len() > 64
-            || !id.as_bytes()[0].is_ascii_alphanumeric()
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || !seen.insert(id)
-        {
+        if !valid_step_id(id) || !seen.insert(id) {
             return Err(invalid("Invalid or duplicate Automation step id.").into());
         }
         match field(step, "kind")? {
@@ -392,12 +405,22 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
                                 "Automation step \"{id}\" uses {{{{trigger.changedFiles}}}}, but the trigger is not a folder-change trigger."
                             )).into());
                         }
-                        if let Some(id) = name
-                            .strip_prefix("steps.")
-                            .and_then(|s| s.strip_suffix(".createdFiles"))
-                            && !prior_chat.contains(id)
-                        {
-                            return Err(invalid("A handoff needs an earlier Chat step.").into());
+                        if name.starts_with("steps.") {
+                            // Older previews accepted this missing id. Keep the
+                            // saved grant readable, but reject it before hop one.
+                            if matches!(policy, DeclarationPolicy::Stored)
+                                && name == "steps.createdFiles"
+                            {
+                                continue;
+                            }
+                            let previous = created_files_step(name).ok_or_else(|| invalid(format!(
+                                "Automation step \"{id}\" needs a valid step id in {{{{steps.<id>.createdFiles}}}}."
+                            )))?;
+                            if !prior_chat.contains(previous) {
+                                return Err(invalid(format!(
+                                    "Automation step \"{id}\" uses {{{{{name}}}}}, but \"{previous}\" is not an earlier chat step in this automation."
+                                )).into());
+                            }
                         }
                     }
                 }
@@ -429,7 +452,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
                         invalid("A files handoff needs two distinct Connected Folders.").into(),
                     );
                 }
-                paths.normalize(
+                policy.normalize_path(
                     step["to"]
                         .as_str()
                         .ok_or_else(|| invalid("Missing destination."))?,
@@ -444,13 +467,13 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResul
                             .filter(|p| !p.is_empty())
                             .ok_or_else(|| invalid("Select paths to hand off."))?;
                         for p in from_paths {
-                            paths.normalize(
+                            policy.normalize_path(
                                 p.as_str().ok_or_else(|| invalid("Invalid source path."))?,
                                 false,
                             )?;
                         }
                     }
-                    "tree" => tree(source, false, paths)?,
+                    "tree" => tree(source, false, policy)?,
                     "step-created-files" => {
                         keys(
                             source,
@@ -505,6 +528,39 @@ pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> crate::EngineResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn created_files_must_name_an_earlier_chat_before_any_step_runs() {
+        let mut declaration = json!({
+            "kind":"amplefile.automation","version":6,"id":"automation-delivery",
+            "createdAt":"2026-01-01T00:00:00.000Z","createdBy":"human","title":"Delivery",
+            "trigger":{"kind":"manual"},
+            "steps":[
+                {"kind":"chat","id":"prepare","connectedFolder":"space-0000000000000001","message":"Write the invoice."},
+                {"kind":"agent","id":"review","message":"Review {{steps.createdFiles}}"}
+            ]
+        });
+        let saved = normalize_stored(declaration.clone()).unwrap();
+        assert_eq!(saved, declaration);
+        assert!(normalize_for_run(saved).is_err());
+        for bad in [
+            "steps.createdFiles",
+            "steps..createdFiles",
+            "steps.a.b.createdFiles",
+            "steps.review.createdFiles",
+            "steps.missing.createdFiles",
+        ] {
+            declaration["steps"][1]["message"] = format!("Review {{{{{bad}}}}}").into();
+            let error = normalize(declaration.clone()).unwrap_err().to_string();
+            assert!(error.contains("review"), "{error}");
+            if bad == "steps.missing.createdFiles" {
+                assert!(error.contains("{{steps.missing.createdFiles}}"), "{error}");
+            }
+        }
+        declaration["steps"][1]["message"] = "Review {{ steps.prepare.createdFiles }}".into();
+        let valid = normalize(declaration).unwrap();
+        assert_eq!(normalize_for_run(valid.clone()).unwrap(), valid);
+    }
 
     #[test]
     fn declaration_paths_match_the_released_target_normalizer() {

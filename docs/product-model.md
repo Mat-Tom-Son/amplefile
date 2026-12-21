@@ -39,6 +39,10 @@ AmpleFile's window is a smart file manager that looks native to macOS and
 Finder. It uses the same local API, file events, and desktop bridge as every
 other surface.
 
+- **Narrow windows** temporarily reduce pane widths to keep file names and
+  controls visible. The toolbar drops its duplicate title when space is tight.
+  The narrowest list shows names and keeps file details in Info. Widening
+  the window restores the preferred pane widths and columns.
 - **Window:** a sidebar, a toolbar (Back and Forward, the folder's name,
   Icons or List, Action, the **Browser** button, Search, and the panel
   button), the folder's contents, and Finder's path bar (the disk down to
@@ -104,8 +108,9 @@ other surface.
   with a **Settings** row with a gear, drawn as the rows above it are and
   starting at the section headings' inset. It opens Settings. No rule is
   drawn above the foot.
-- **AI agent app updates** appear in the sidebar foot, one row per installed
-  app with an available update. **Update Claude Code**, for example, runs
+- **AI agent app updates** appear in the sidebar foot. When several updates
+  are available, expand **Updates** to see each app. Running updates and
+  failures stay visible. **Update Claude Code**, for example, runs
   the update in place. The row shows progress, offers **Try Again** after a
   failure, and leaves when the update finishes. The × that appears on hover
   hides that version's row on this computer until a newer version arrives;
@@ -339,9 +344,10 @@ other surface.
   other folder that needs the desktop app, which knows where they are.
   Nothing drops into itself or a folder inside itself, nothing drops into a
   link, and a nested Connected Folder never drags. A link drags as the link
-  itself. A drop whose names are taken asks first, as a paste does. On Linux,
-  an outbound drag offers the selected local paths to the receiving app.
-  The receiving app controls the accepted action.
+  itself. A drop whose names are taken asks first, as a paste does. The Rust
+  preview offers local file URLs to other Mac apps as copies. A drag within
+  AmpleFile follows its usual move rules. On Linux an outbound drag offers
+  the selected local paths to the receiving app, which controls the accepted action.
 - **Show Hidden Files:** the View menu's **Show Hidden Files** (⇧⌘.)
   shows what Finder hides (names starting with a period, Finder's
   custom-icon file, the home folder's Library, and at the disk's top the

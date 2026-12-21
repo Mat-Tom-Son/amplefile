@@ -1,6 +1,5 @@
 use super::*;
-use crate::appearance::theme::Color;
-use crate::{appearance::rgb, controls::Button, semantics::Description, views::caption};
+use crate::{controls::Button, semantics::Description, views::caption};
 use amplefile_desktop::ui::tokens::*;
 use amplefile_engine::{TurnRecord, TurnStatus};
 use gpui::{Div, div};
@@ -137,7 +136,7 @@ impl Recovery {
             } else {
                 "Response Failed"
             },
-            None,
+            partial.then_some("Only part of the reply came through."),
             if partial { Continue } else { Retry },
         )
     }
@@ -223,15 +222,25 @@ impl FileManager {
                 .work
                 .as_ref()
                 .is_some_and(|w| w.can_continue);
+        let ui = crate::appearance::ui();
         div()
             .flex()
             .flex_col()
             .items_start()
-            .gap(SPACE_6)
-            .p(SPACE_10)
+            .mt(SPACE_10)
+            .gap(SPACE_7)
+            .p(SPACE_12)
             .rounded(RADIUS_SOFT)
-            .bg(rgb(Color::Button))
-            .child(heading.wrap(div().child(recovery.heading)))
+            .bg(ui.palette.card)
+            .border(BORDER)
+            .border_color(ui.palette.card_border)
+            .child(
+                heading.wrap(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(recovery.heading),
+                ),
+            )
             .when_some(recovery.detail, |card, detail| {
                 card.child(
                     Description::new(
@@ -251,7 +260,7 @@ impl FileManager {
                 };
                 card.child(
                     Button::new(gpui::SharedString::from(format!("recover-{message_id}")))
-                        .compact()
+                        .design(amplefile_desktop::ui::ButtonSize::Compact)
                         .label(label)
                         .accessible()
                         .on_click(cx.listener(move |v, _, w, cx| match action {

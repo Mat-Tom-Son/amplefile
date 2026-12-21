@@ -417,7 +417,7 @@ impl HostClient {
             },
         )?;
         if let Some(deadline) = deadline {
-            stream.set_read_timeout(Some(remaining(deadline)?))?;
+            amplefile_platform::unix_socket::set_read_timeout(&stream, remaining(deadline)?)?;
         }
         let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {

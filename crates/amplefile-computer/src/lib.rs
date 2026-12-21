@@ -16,6 +16,8 @@ mod linux_helper;
 pub use linux_helper::run as run_linux_helper;
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(target_os = "macos")]
+pub mod mac_keys;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod session;
 #[cfg(target_os = "linux")]
@@ -32,6 +34,65 @@ mod x11;
 mod x11_transport;
 #[cfg(target_os = "linux")]
 use error::{ErrorCode, ProtocolError};
+
+/// AX ranges count UTF-16 code units. Keep whole scalars at page boundaries.
+pub fn mac_text_page(value: &str, offset: u64, limit: usize) -> Value {
+    let units = value.encode_utf16().collect::<Vec<_>>();
+    let mut start = units.len().min(offset as usize);
+    let low_surrogate = |index: usize| {
+        units
+            .get(index)
+            .is_some_and(|u| (0xdc00..=0xdfff).contains(u))
+    };
+    if low_surrogate(start) {
+        start -= 1;
+    }
+    let mut end = units.len().min(start.saturating_add(limit));
+    if low_surrogate(end) {
+        end -= 1;
+    }
+    json!({"text":String::from_utf16_lossy(&units[start..end]),"offset":start,
+        "limit":limit,"totalChars":units.len(),"hasMore":end < units.len()})
+}
+
+// The local Mac bundle and the Engine use this same compiled-in identity.
+fn mac_identity() -> &'static Value {
+    use std::sync::LazyLock;
+    static IDENTITY: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../packaging/native/product-identity.json"
+        ))
+        .expect("The checked-in development identity must be valid JSON")
+    });
+    &IDENTITY
+}
+
+pub fn mac_helper_name() -> String {
+    format!(
+        "{} Computer",
+        mac_identity()["profileName"]
+            .as_str()
+            .expect("Missing Mac profile name")
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_clock_ms() -> io::Result<u64> {
+    let mut value = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: The stack slot is initialized and writable for this call.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(value.tv_sec as u64 * 1000 + value.tv_nsec as u64 / 1_000_000)
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_setup_guidance() -> String {
+    format!("Allow {} in Privacy & Security → Accessibility, then check again in AmpleFile Settings → Computer Control.", mac_helper_name())
+}
 
 pub fn catalog() -> &'static [Value] {
     use std::sync::LazyLock;
@@ -71,7 +132,7 @@ pub fn catalog() -> &'static [Value] {
 }
 
 pub struct ComputerControl {
-    last_check: Mutex<Value>,
+    last_check: std::sync::Arc<Mutex<Value>>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     service: session::Service,
 }
@@ -83,13 +144,13 @@ impl Default for ComputerControl {
 impl ComputerControl {
     pub fn new() -> Self {
         Self {
-            last_check: Mutex::new(if cfg!(target_os = "linux") {
+            last_check: std::sync::Arc::new(Mutex::new(if cfg!(target_os = "linux") {
                 json!({"state":"unknown","detail":"Check Linux accessibility to use Computer Control."})
             } else if cfg!(target_os = "macos") {
-                json!({"state":"unknown","detail":"Check Accessibility and Screen Recording for AmpleFile Computer."})
+                json!({"state":"unknown","detail":format!("Check Accessibility and Screen Recording for {}.", mac_helper_name())})
             } else {
                 json!({"state":"unavailable","detail":"Computer Control is unavailable on this platform."})
-            }),
+            })),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             service: session::Service::default(),
         }
@@ -98,7 +159,8 @@ impl ComputerControl {
         #[cfg(target_os = "macos")]
         {
             let mut v = Self::new();
-            v.service.mac = std::sync::Arc::new(mac::Bridge::new(Some(path.to_owned())));
+            v.service.mac =
+                std::sync::Arc::new(mac::Bridge::new(path.to_owned(), v.last_check.clone()));
             v
         }
         #[cfg(not(target_os = "macos"))]
@@ -122,9 +184,10 @@ impl ComputerControl {
     /// Reading Settings never requests permissions, enumerates windows or starts native I/O.
     pub fn status(&self) -> Value {
         let stored = self.last_check.lock().recover_poison().clone();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let mut v = stored;
+            #[cfg(target_os = "linux")]
             if x11::SessionKind::detect() == x11::SessionKind::Wayland {
                 v["computerSession"] = self.service.sharing.summary();
             }
@@ -139,12 +202,6 @@ impl ComputerControl {
             {
                 v["state"] = json!("last_check_passed");
             }
-            v["activeSessions"] = json!(self.service.active_sessions());
-            v
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let mut v = stored;
             v["activeSessions"] = json!(self.service.active_sessions());
             v
         }
@@ -288,7 +345,7 @@ impl ComputerControl {
         let _ = session;
     }
 }
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod session_tests {
     use super::*;
     #[test]

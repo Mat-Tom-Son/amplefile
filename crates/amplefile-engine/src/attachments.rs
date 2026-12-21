@@ -50,6 +50,9 @@ pub(crate) fn opened(path: &Path) -> crate::EngineResult<File> {
     if !path.is_absolute() {
         return Err(invalid("An attachment needs an absolute resolved path.").into());
     }
+    if amplefile_core::is_reserved_path(path) {
+        return Err(invalid("Reserved metadata cannot be attached.").into());
+    }
     let mut fd = rfs::open(
         "/",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
@@ -61,12 +64,6 @@ pub(crate) fn opened(path: &Path) -> crate::EngineResult<File> {
         let Component::Normal(name) = part else {
             return Err(invalid("An attachment cannot traverse a parent directory.").into());
         };
-        if [".amplefile", ".pi", ".work-fold"]
-            .iter()
-            .any(|s| name == *s)
-        {
-            return Err(invalid("Reserved metadata cannot be attached.").into());
-        }
         let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
         if parts.peek().is_some() {
             flags |= OFlags::DIRECTORY;
@@ -105,12 +102,14 @@ pub(crate) fn classify(
     let mut seen = HashSet::new();
     let mut out = vec![];
     for input in inputs {
-        let raw = input.trim();
-        if raw.is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
+        // Whitespace can distinguish the selected file from an unselected
+        // sibling. Preserve it through validation, deduplication and dispatch.
+        let raw = input.as_str();
+        if raw.trim().is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
             return Err(invalid("Invalid attachment reference.").into());
         }
         let a = if raw.contains("://") {
-            let u = url::Url::parse(raw).map_err(|e| invalid(e.to_string()))?;
+            let u = url::Url::parse(raw.trim()).map_err(|e| invalid(e.to_string()))?;
             if !is_agent
                 || !matches!(u.scheme(), "http" | "https")
                 || u.host_str().is_none()

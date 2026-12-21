@@ -111,7 +111,12 @@ fn run(model_path: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     let fd_path = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
     #[cfg(target_os = "macos")]
-    let fd_path = std::path::PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()));
+    let fd_path = {
+        // Opening /dev/fd on Darwin duplicates the open file description,
+        // including the offset left at EOF by the digest check.
+        std::io::Seek::rewind(&mut file)?;
+        std::path::PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()))
+    };
     let model = LlamaModel::load_from_file(
         &backend,
         &fd_path,

@@ -198,6 +198,9 @@ pub(super) fn peer(mode: &str) {
                 }));
                 emit(json!({"type":"stream_event","event":{"type":"content_block_stop"}}));
                 emit(json!({"type":"assistant","message":{"content":[
+                    {"type":"text","text":"Checking 📚"}
+                ]}}));
+                emit(json!({"type":"assistant","message":{"content":[
                     {"type":"tool_use","id":"read","name":"Read","input":{"file_path":"notes.md"}},
                     {"type":"tool_use","id":"write","name":"Write","input":{"file_path":"report.md"}}
                 ]}}));
@@ -441,6 +444,12 @@ pub(super) fn peer(mode: &str) {
                         json!({"type":"message_update","assistantMessageEvent":{"type":event,"delta":delta}}),
                     );
                 }
+                emit(
+                    json!({"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[
+                        {"type":"text","text":"Checking 📚"},
+                        {"type":"toolCall","name":"read"}
+                    ]}}),
+                );
                 for (tool, path) in [("read", "notes.md"), ("write", "report.md")] {
                     emit(
                         json!({"type":"tool_execution_start","toolCallId":tool,"toolName":tool,"args":{"path":path}}),
@@ -1078,6 +1087,10 @@ pub(super) fn peer(mode: &str) {
                     }));
                     assert_eq!(a["result"]["answers"]["format"]["answers"], json!(["Text"]));
                     note(
+                        "item/completed",
+                        json!({"threadId":session,"turnId":turn,"item":{"type":"agentMessage","id":"a","text":"📚","phase":"commentary"}}),
+                    );
+                    note(
                         "item/started",
                         json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action"}}),
                     );
@@ -1089,9 +1102,17 @@ pub(super) fn peer(mode: &str) {
                             "item": {
                                 "type": "commandExecution",
                                 "id": "action",
+                                "exitCode": 0,
+                                "durationMs": 47,
                                 "status": "completed"
                             }
                         }),
+                    );
+                    note(
+                        "item/completed",
+                        json!({"threadId":session,"turnId":turn,"item":{
+                            "type":"commandExecution","id":"nonzero","exitCode":1,"durationMs":9
+                        }}),
                     );
                 }
                 if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
@@ -1206,7 +1227,7 @@ pub(super) fn peer(mode: &str) {
                 }
                 note(
                     "item/completed",
-                    json!({"threadId":session,"turnId":turn,"item":{"type":"agentMessage","id":"a","text":"Hello"}}),
+                    json!({"threadId":session,"turnId":turn,"item":{"type":"agentMessage","id":if prompt == "interactive" {"b"} else {"a"},"text":"Hello","phase":"final_answer"}}),
                 );
                 note(
                     "turn/completed",
@@ -1422,6 +1443,16 @@ pub(super) fn peer(mode: &str) {
                         .open("acp-edit.txt")
                         .unwrap();
                     writeln!(edited, "{session}").unwrap();
+                    for text in ["Checking ", "📚\n\n"] {
+                        note(
+                            "session/update",
+                            json!({
+                                "sessionId": session,
+                                "update": {"sessionUpdate": "agent_message_chunk",
+                                    "content": {"type": "text", "text": text}}
+                            }),
+                        );
+                    }
                     note(
                         "session/update",
                         json!({
@@ -1429,7 +1460,9 @@ pub(super) fn peer(mode: &str) {
                             "update": {
                                 "sessionUpdate": "tool_call",
                                 "toolCallId": "action",
-                                "title": "Read",
+                                "kind": "read",
+                                "title": "File stock.csv",
+                                "locations": [{"path":"stock.csv"}],
                                 "status": "in_progress"
                             }
                         }),

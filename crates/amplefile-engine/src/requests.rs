@@ -80,7 +80,7 @@ fn required<'a>(value: &'a Field<String>, key: &'static str) -> Result<&'a str, 
     value.as_deref().ok_or(RequestError::DamagedField(key))
 }
 
-fn request_jobs(record: &RequestRecord) -> impl Iterator<Item = &Job> {
+pub(crate) fn request_jobs(record: &RequestRecord) -> impl Iterator<Item = &Job> {
     record
         .jobs
         .iter()
@@ -569,6 +569,7 @@ impl Graph {
         &mut self,
         record: &TurnRecord,
         admission: &Admission,
+        connected_folder_name: Option<String>,
     ) -> crate::EngineResult<String> {
         let task = record.request.id;
         let at = stamp(record.started_at_ms);
@@ -677,6 +678,8 @@ impl Graph {
                 }
                 let owner = Owner {
                     conversation_id: record.request.chat_id.clone().into(),
+                    connected_folder_name: connected_folder_name
+                        .map_or(Field::Missing, Field::Present),
                     connected_folder_id: record
                         .connected_folder_id
                         .clone()

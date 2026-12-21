@@ -207,6 +207,7 @@ pub(crate) struct PopupMenu {
     paint: gpui::PaintCapture,
     inline: bool,
     inline_children: bool,
+    revealing_branch: Rc<Cell<bool>>,
     painted_submenu: Option<usize>,
     submenu_exit: Option<OutgoingOverlay>,
 }
@@ -241,6 +242,7 @@ impl PopupMenu {
                 paint: gpui::PaintCapture::default(),
                 inline: false,
                 inline_children: false,
+                revealing_branch: Rc::default(),
                 painted_submenu: None,
                 submenu_exit: None,
             };
@@ -347,6 +349,11 @@ impl PopupMenu {
         self
     }
 
+    pub(crate) fn chat_list(mut self) -> Self {
+        self.inline_children = true;
+        self
+    }
+
     pub(crate) fn chat_branch(
         mut self,
         label: impl Into<SharedString>,
@@ -355,8 +362,11 @@ impl PopupMenu {
         build: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
     ) -> Self {
         self.inline_children = true;
+        // Inline children share the viewport that owns the entire tree.
+        let scroll = self.scroll.clone();
         self.submenu(label, w, cx, |mut child, w, cx| {
             child.inline = true;
+            child.scroll = scroll;
             build(child, w, cx)
         })
     }
@@ -380,10 +390,31 @@ impl PopupMenu {
             .position(|focus| focus.as_ref().is_some_and(|focus| focus.is_focused(w)))
     }
 
+    fn pin_new_chat(&self) -> bool {
+        self.inline_children && !self.inline && self.rows.len() > 1
+    }
+
     fn focus_row(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.navigation.focus_row(&self.controls, index) {
             self.keyboard_focus = true;
-            self.scroll.scroll_to_item(index);
+            if !self.inline {
+                if index == 0 {
+                    self.scroll.set_offset(Point::default());
+                } else if index + 1 == self.rows.len() {
+                    self.scroll.scroll_to_bottom();
+                } else {
+                    // Each inline branch adds a folding container, even
+                    // when closed. New Chat sits outside this viewport.
+                    let branches = self.rows[..index]
+                        .iter()
+                        .filter(
+                            |row| matches!(row, Row::Submenu(_, child, _) if child.read(cx).inline),
+                        )
+                        .count();
+                    self.scroll
+                        .scroll_to_item(index + branches - usize::from(self.pin_new_chat()));
+                }
+            }
             focus.focus(w);
             cx.notify();
         }
@@ -405,6 +436,8 @@ impl PopupMenu {
                 self.navigation.show_submenu(Some(index));
                 child.update(cx, |child, cx| {
                     child.keyboard_focus = event.is_keyboard();
+                    child.navigation.show_submenu(None);
+                    child.revealing_branch.set(child.inline);
                     child.focus_first(w);
                     cx.notify();
                 });
@@ -526,20 +559,20 @@ impl Render for PopupMenu {
             outer.overlay()
         };
         let bounds = self.bounds.clone();
-        let icon_column = self
-            .rows
-            .iter()
-            .any(|row| matches!(row, Row::Command(item) if item.mark.is_some()));
+        let reveal = self
+            .inline
+            .then(|| (self.revealing_branch.clone(), self.scroll.clone()));
+        let icon_column = self.inline_children
+            || self
+                .rows
+                .iter()
+                .any(|row| matches!(row, Row::Command(item) if item.mark.is_some()));
         let count = self.rows.len();
         let ui = crate::appearance::overlay_ui();
-        let mut items = MenuSurface::items(
-            ui,
-            "items",
-            w.viewport_size().height,
-            icon_column,
-            self.inline,
-        )
-        .track_scroll(&self.scroll);
+        let pinned = self.pin_new_chat();
+        let mut header = None;
+        let mut items = MenuSurface::items(ui, "items", w.viewport_size(), self.inline || pinned)
+            .when(!self.inline, |items| items.track_scroll(&self.scroll));
         for (i, entry) in self.rows.iter().enumerate() {
             let (label, role, checked, disabled, submenu, content, shortcut) = match entry {
                 Row::Separator if i + 1 == count => continue,
@@ -560,8 +593,21 @@ impl Render for PopupMenu {
                     ));
                     continue;
                 }
-                Row::Submenu(label, _, _) => {
-                    (label.clone(), Role::MenuItem, None, false, true, None, None)
+                Row::Submenu(label, child, _) => {
+                    let child = child.read(cx);
+                    let selected = child.inline
+                        && self.navigation.submenu != Some(i)
+                        && matches!(child.rows.first(), Some(Row::Command(item))
+                            if matches!(item.mark, Some(SelectionMark::Radio(true))));
+                    (
+                        label.clone(),
+                        Role::MenuItem,
+                        selected.then_some(true),
+                        false,
+                        true,
+                        None,
+                        None,
+                    )
                 }
                 Row::Command(item) => {
                     let (role, checked) = match item.mark {
@@ -613,18 +659,22 @@ impl Render for PopupMenu {
                     }
                 });
             let mut row = MenuRow::layout(ui, ("popup-row", i), !disabled)
-                .when(!disabled && self.keyboard_focus, |row| {
-                    MenuRow::keyboard_focus(ui, row)
+                .when(!disabled, |row| {
+                    if self.keyboard_focus {
+                        MenuRow::keyboard_focus(ui, row)
+                    } else {
+                        MenuRow::pointer_focus(ui, row)
+                    }
                 })
                 .relative()
                 .when(icon_column, |row| {
                     row.child(MenuSurface::check(checked == Some(true)))
                 })
-                .child(
-                    div()
-                        .flex_1()
-                        .child(content.unwrap_or_else(|| div().child(label).into_any_element())),
-                )
+                .child(div().flex_1().min_w_0().child(content.unwrap_or_else(|| {
+                    MenuSurface::command_label(ui, ("menu-label", i), label.clone())
+                        .w_full()
+                        .into_any_element()
+                })))
                 .children(shortcut.map(|label| MenuSurface::shortcut(ui, label)))
                 .when(submenu, |row| {
                     if self.inline_children {
@@ -644,13 +694,23 @@ impl Render for PopupMenu {
                     let _ = view.update(cx, |menu, cx| menu.choose(i, event, w, cx));
                 });
                 description = description.focused_with(focus.clone()).click(click.clone());
+                if self.inline && self.keyboard_focus {
+                    description = description
+                        .reveal_in(&crate::semantics::FocusScroll::Pane(self.scroll.clone()));
+                }
                 row = row
                     .track_focus(focus)
-                    .on_hover(cx.listener(move |menu, hovered, _, cx| {
-                        if *hovered
-                            && !menu.inline_children
-                            && menu.navigation.show_submenu(submenu.then_some(i))
-                        {
+                    .on_mouse_move(cx.listener(move |menu, _, w, cx| {
+                        // Scrolling under a stationary pointer must not change
+                        // the destination of the next Return key.
+                        let keyboard = std::mem::take(&mut menu.keyboard_focus);
+                        let moved = menu.current(w) != Some(i);
+                        if moved && let Some(control) = &menu.controls[i] {
+                            control.focus(w);
+                        }
+                        let branch = !menu.inline_children
+                            && menu.navigation.show_submenu(submenu.then_some(i));
+                        if keyboard || moved || branch {
                             cx.notify();
                         }
                     }))
@@ -663,6 +723,10 @@ impl Render for PopupMenu {
                         .absolute()
                         .inset_0(),
                 );
+            }
+            if pinned && i == 0 {
+                header = Some(description.wrap(row));
+                continue;
             }
             items = items.child(description.wrap(row));
             if let Row::Submenu(_, child, _) = entry
@@ -680,6 +744,11 @@ impl Render for PopupMenu {
                 });
             }
         }
+        let items = if let Some(new_chat) = header {
+            MenuSurface::chat_list(ui, w.viewport_size(), new_chat, items).into_any_element()
+        } else {
+            items.into_any_element()
+        };
         let reduced = crate::appearance::reduce_motion();
         let submenu_index = self.navigation.submenu.filter(|&index| {
             matches!(self.rows.get(index), Some(Row::Submenu(_, child, _)) if !child.read(cx).inline)
@@ -794,9 +863,34 @@ impl Render for PopupMenu {
                 .children(submenu)
                 .children(submenu_exit)
                 .child(
-                    canvas(move |area, _, _| bounds.set(area), |_, _, _, _| {})
-                        .absolute()
-                        .inset_0(),
+                    canvas(
+                        move |area, w, _| {
+                            bounds.set(area);
+                            if let Some((opening, scroll)) = &reveal
+                                && opening.get()
+                            {
+                                // The fold can still be at zero height on the
+                                // first focus event. Follow it only until Open
+                                // This Chat and the first child are in view.
+                                let viewport = scroll.bounds();
+                                let height = area.size.height.min(ui.metrics.menu_row() * 2.);
+                                let remaining = area.top() + height - viewport.bottom();
+                                if remaining <= Pixels::ZERO {
+                                    opening.set(false);
+                                } else {
+                                    let offset = scroll.offset();
+                                    let y = (offset.y - remaining).max(-scroll.max_offset().height);
+                                    if y < offset.y {
+                                        scroll.set_offset(point(offset.x, y));
+                                        w.request_animation_frame();
+                                    }
+                                }
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
                 ),
         )
     }

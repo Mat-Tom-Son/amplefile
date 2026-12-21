@@ -144,6 +144,7 @@ pub fn options<V: 'static>(
         }
         panel = panel.child(
             div()
+                .flex_shrink_0()
                 .border_t_1()
                 .border_color(rgb(Color::Border))
                 .mt_1()
@@ -165,7 +166,10 @@ pub struct ModelPicker {
     pub overridden: bool,
     folder_choice: Option<ModelChoice>,
     pub(super) focus: gpui::FocusHandle,
-    cursor: Option<usize>,
+    pub(super) trigger: gpui::FocusHandle,
+    pub(super) context_trigger: gpui::FocusHandle,
+    context_focus: gpui::FocusHandle,
+    controls: std::cell::RefCell<Vec<gpui::FocusHandle>>,
     focus_when_ready: bool,
     scroll: gpui::ScrollHandle,
     saved_key: Option<(String, String)>,
@@ -181,7 +185,7 @@ impl ModelPicker {
             .detach();
         cx.subscribe(&filter, |v, _, event, cx| {
             if matches!(event, InputEvent::Change) {
-                v.chat.models.cursor = None;
+                v.chat.models.scroll.set_offset(gpui::Point::default());
                 cx.notify()
             }
         })
@@ -196,7 +200,10 @@ impl ModelPicker {
             overridden: false,
             folder_choice: None,
             focus: cx.focus_handle(),
-            cursor: None,
+            trigger: cx.focus_handle().tab_stop(true),
+            context_trigger: cx.focus_handle().tab_stop(true),
+            context_focus: cx.focus_handle(),
+            controls: Default::default(),
             focus_when_ready: false,
             scroll: gpui::ScrollHandle::new(),
             saved_key: None,
@@ -213,7 +220,7 @@ impl ModelPicker {
         self.loading = false;
         self.selected = None;
         self.folder_choice = None;
-        self.cursor = None;
+        self.controls.get_mut().clear();
         self.saved_key = None;
         self.error = None;
         self.overridden = false;
@@ -240,6 +247,23 @@ impl ModelPicker {
         }
         name
     }
+    fn dismiss(&mut self, w: &mut Window, cx: &App) {
+        if self.focus.contains_focused(w, cx) {
+            self.trigger.focus(w);
+        }
+        self.open = false;
+    }
+
+    // Preserve the actual keyboard and accessibility focus of each row
+    // across layout and model-catalog refreshes.
+    fn control(&self, index: usize, cx: &App) -> gpui::FocusHandle {
+        let mut controls = self.controls.borrow_mut();
+        if index >= controls.len() {
+            controls.resize_with(index + 1, || cx.focus_handle());
+        }
+        controls[index].clone()
+    }
+
     pub fn filterable(&self) -> bool {
         self.catalog
             .iter()
@@ -343,14 +367,14 @@ impl FileManager {
             return;
         }
         if self.chat.models.open && !refresh {
-            self.chat.models.open = false;
+            self.chat.models.dismiss(w, cx);
         } else {
             self.chat.models.open = true;
             self.chat.models.context_open = false;
             self.chat.models.filter.update(cx, |s, cx| {
                 s.set_value("", w, cx);
             });
-            self.chat.models.cursor = None;
+            self.chat.models.scroll.set_offset(gpui::Point::default());
             self.chat.models.focus_when_ready = true;
             self.load_models(true, refresh, cx);
             self.schedule_model_menu_focus(w, cx);
@@ -394,6 +418,7 @@ impl FileManager {
         let state = self.state.clone();
         self.chat.models.revision += 1;
         let revision = self.chat.models.revision;
+        let window = self.window;
         self.chat.models.loading = true;
         let work = cx.background_executor().spawn(async move {
             let host = HostClient::launch(&state)?;
@@ -408,18 +433,19 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let succeeded = result.is_ok();
-            let _ = this.update(cx, |this, cx| {
-                if this.chat.models.revision != revision {
-                    return;
-                }
-                this.chat.models.loading = false;
-                match result {
-                    Ok(()) => {
-                        this.chat.models.open = false;
+            let _ = window.update(cx, |_, w, cx| {
+                this.update(cx, |this, cx| {
+                    let picker = &mut this.chat.models;
+                    if picker.revision != revision {
+                        return;
                     }
-                    Err(e) => this.chat.models.error = Some(e.to_string()),
-                }
-                cx.notify()
+                    picker.loading = false;
+                    match result {
+                        Ok(()) => picker.dismiss(w, cx),
+                        Err(e) => picker.error = Some(e.to_string()),
+                    }
+                    cx.notify()
+                })
             });
             if succeeded {
                 let _ = cx.update(changed);

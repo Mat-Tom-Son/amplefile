@@ -1,4 +1,4 @@
-//! Assemble and ad-hoc sign a local Apple-silicon GPUI app with its own bundle identity.
+//! Assemble a local Apple-silicon GPUI app with its own bundle identity.
 #[path = "package/mac_identity.rs"]
 mod mac_identity;
 #[path = "package/payload.rs"]
@@ -24,9 +24,9 @@ const EXECUTABLES: [&str; 5] = [
     "amplefile-index-worker",
 ];
 
-fn sign(file: &Path, id: Option<&str>) -> Result<()> {
+fn sign(file: &Path, id: Option<&str>, identity: &str) -> Result<()> {
     let mut cmd = Command::new("/usr/bin/codesign");
-    cmd.args(["--force", "--sign", "-", "--timestamp=none"]);
+    cmd.args(["--force", "--sign", identity, "--timestamp=none"]);
     if let Some(id) = id {
         cmd.args(["--identifier", id]);
     }
@@ -40,7 +40,11 @@ fn sign(file: &Path, id: Option<&str>) -> Result<()> {
 fn plist(contents: &Path, text: &str) -> Result<()> {
     let path = contents.join("Info.plist");
     put(&path, render_plist(text).as_bytes())?;
-    checked(Command::new("/usr/bin/plutil").arg("-lint").arg(path))
+    checked(
+        Command::new("/usr/bin/plutil")
+            .args(["-lint", "-s"])
+            .arg(path),
+    )
 }
 
 fn render_plist(text: &str) -> String {
@@ -72,11 +76,30 @@ fn bundle_plist_uses_the_same_identity_as_the_binaries() {
         amplefile_core::identity::PROFILE
     )));
     assert!(!xml.contains('@'));
+    let helper = render_plist(include_str!(
+        "../../../packaging/native/macos-computer-info.plist"
+    ));
+    assert!(helper.contains(&format!(
+        "<key>CFBundleIdentifier</key><string>{}.computer</string>",
+        payload::ID
+    )));
+    assert!(!helper.contains('@'));
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
-    let [bundle, out] = args.as_slice() else {
-        return Err("Usage: local_macos NATIVE_BUNDLE OUTPUT_DIRECTORY".into());
+    // A stable developer identity lets macOS recognize the standalone
+    // helper across local builds. Never sign a distribution build here.
+    let (bundle, out, helper_identity) = match args.as_slice() {
+        [bundle, out] => (bundle, out, "-"),
+        [bundle, out, flag] if flag == Path::new("--sign-development-helper") => {
+            (bundle, out, "Apple Development:")
+        }
+        _ => {
+            return Err(
+                "Usage: local_macos NATIVE_BUNDLE OUTPUT_DIRECTORY [--sign-development-helper]"
+                    .into(),
+            );
+        }
     };
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("Assemble this candidate on an Apple-silicon Mac.".into());
@@ -108,7 +131,7 @@ fn main() -> Result<()> {
                     .arg(bin.join(exe)),
             )?;
         } else if exe != "amplefile-desktop" {
-            sign(&bin.join(exe), None)?;
+            sign(&bin.join(exe), None, "-")?;
         }
     }
     let helper = resources.join("computer-helper/AmpleFile Computer.app");
@@ -141,7 +164,11 @@ fn main() -> Result<()> {
         &inside,
         include_str!("../../../packaging/native/macos-computer-info.plist"),
     )?;
-    sign(&helper, Some("com.amplefile.desktop.computer"))?;
+    sign(
+        &helper,
+        Some(&format!("{}.computer", payload::ID)),
+        helper_identity,
+    )?;
     let mut sha = Sha256::new();
     io::copy(&mut fs::File::open(bridge)?, &mut sha)?;
     put(
@@ -165,7 +192,7 @@ fn main() -> Result<()> {
         &contents,
         include_str!("../../../packaging/native/macos-info.plist"),
     )?;
-    sign(&app, Some(payload::ID))?;
+    sign(&app, Some(payload::ID), "-")?;
     checked(
         Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict"])

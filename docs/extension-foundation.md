@@ -43,6 +43,8 @@ to the owning Chat turn.
 
 ## Computer Control
 
+The Rust Mac preview uses a separately signed helper for Accessibility, single-window screenshots with optional local text recognition, and foreground pointer and keyboard input. [Rust Mac setup and limits](native-rust.md#build-the-apple-silicon-preview) describe its supported actions. A Worker loads [Pi Skills and Extensions](native-rust.md#pi-skills-and-extensions) from its Connected Folder and the user’s Pi profile. The Swift helper described below belongs to the Electron build.
+
 Computer Control lets a Worker or the AmpleFile Agent see the screen and use
 the mouse and keyboard when asked. It has two parts: the host service in
 `src/local/computer-control/`, compiled with the app, and a native helper,

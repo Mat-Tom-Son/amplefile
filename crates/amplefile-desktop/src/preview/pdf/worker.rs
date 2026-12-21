@@ -58,7 +58,7 @@ impl Reply<'_> {
 
 impl Read for Reply<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        amplefile_platform::unix_socket::set_read_timeout(self.socket, self.remaining()?)?;
         let count = self
             .socket
             .read(bytes)
@@ -264,7 +264,10 @@ fn aspect_ratio(width: f32, height: f32) -> f32 {
 }
 
 fn serve(file: File, mut socket: UnixStream, thumbnail: bool) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
     set_cap(Resource::As, WORKER_MEMORY)?;
+    #[cfg(target_os = "macos")]
+    amplefile_core::watch_helper_memory(WORKER_MEMORY)?;
     set_cap(Resource::Core, 0)?;
     let pdf = match Pdf::new(Arc::new(map_pdf(&file)?)) {
         Ok(pdf) => pdf,

@@ -216,10 +216,7 @@ pub(super) fn render(
                 command: Command::OpenWith,
                 ..
             } => {
-                #[cfg(target_os = "linux")]
-                {
-                    menu = menu.entry(crate::open_with::item(view.clone(), target.clone()));
-                }
+                menu = menu.entry(crate::open_with::item(view.clone(), target.clone()));
             }
             Item::Item { label, command } => {
                 let view = view.clone();

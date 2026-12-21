@@ -200,13 +200,21 @@ impl FileManager {
                 ),
             ));
         }
-        let mut actions = Vec::new();
+        let mut first_result = None;
         let mut scroll_rows = Vec::new();
         let mut line = 0;
         let mut list = div()
             .id("composer-model-options")
             .min_h_0()
-            .max_h(MODEL_OPTIONS_HEIGHT)
+            .w_full()
+            // The popover is anchored at the bottom. Keep its search field
+            // still while narrowing down to a single result or an empty list.
+            .when_else(
+                picker.filterable(),
+                |list| list.h(MODEL_OPTIONS_HEIGHT),
+                |list| list.max_h(MODEL_OPTIONS_HEIGHT + SPACE_24),
+            )
+            .pr(SCROLLBAR_WIDTH)
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
         let mut shown_groups = 0usize;
@@ -243,18 +251,33 @@ impl FileManager {
                 line += 1;
             }
             for item in items {
-                let index = actions.len();
+                let index = scroll_rows.len();
                 let action = item.action;
-                actions.push(action.clone());
+                if index == 0 && !query.is_empty() {
+                    first_result = Some(action.clone());
+                }
                 scroll_rows.push(line);
                 line += 1;
                 let desc = Description::new(
                     ("composer-model-option", index),
-                    Role::ListBoxOption,
+                    // AccessKit maps list options to static text on macOS.
+                    // Keep the list and selection contract for AT-SPI.
+                    if !cfg!(target_os = "macos") {
+                        Role::ListBoxOption
+                    } else if item.status.is_some() {
+                        Role::MenuItem
+                    } else {
+                        Role::MenuItemRadio
+                    },
                     item.title.clone(),
                 )
+                .focused_with(picker.control(index, cx))
                 .properties(|node| {
-                    node.set_selected(item.selected);
+                    if !cfg!(target_os = "macos") {
+                        node.set_selected(item.selected);
+                    } else if item.status.is_none() {
+                        node.set_toggled(item.selected.into());
+                    }
                     if let Some(status) = item.status {
                         node.set_description(status);
                     }
@@ -266,41 +289,66 @@ impl FileManager {
                 };
                 list = list.child(
                     desc.press(
-                        ComposerMenu::option(
-                            ui,
-                            ("composer-model", index),
-                            item.title,
-                            item.selected && self.agent,
-                            picker.cursor == Some(index),
-                        )
-                        .w_full()
-                        .when_some(item.status, |row, status| {
-                            row.child(
-                                ui.ellipsis(status, Text::Caption)
-                                    .text_color(ui.palette.muted),
-                            )
-                        }),
+                        ComposerMenu::option(ui, ("composer-model", index), item.title, false)
+                            .w_full()
+                            .when(item.selected, |row| {
+                                row.child(
+                                    amplefile_desktop::ui::icons::glyph("check", SMALL_ICON)
+                                        .text_color(ui.palette.link),
+                                )
+                            })
+                            .when_some(item.status, |row, status| {
+                                row.child(
+                                    ui.ellipsis(status, Text::Caption)
+                                        .flex_none()
+                                        .text_color(ui.palette.muted),
+                                )
+                            }),
                         cx.listener(move |this, _, w, cx| {
                             this.pick_composer_option(action.clone(), w, cx)
                         }),
-                    ),
+                    )
+                    .inset_focus(),
                 );
             }
         }
-        if actions.is_empty() {
-            list = list.child(heading(if picker.loading {
+        if scroll_rows.is_empty() {
+            let status = if picker.loading {
                 "Loading Models…"
             } else if query.is_empty() {
                 "No AI Agent App Ready"
             } else {
                 "No Matching Models"
-            }));
+            };
+            list = list
+                .child(Description::new("model-empty", Role::Status, status).wrap(heading(status)));
         }
+        let list = Description::new(
+            "composer-model-list",
+            if cfg!(target_os = "macos") {
+                Role::Menu
+            } else {
+                Role::ListBox
+            },
+            "Chat Models",
+        )
+        .identified_by(crate::accessibility::id("composer-model-list"))
+        .focused_with(picker.focus.clone())
+        .wrap(list);
         panel = panel.child(
-            Description::new("composer-model-list", Role::ListBox, "Chat Models")
-                .identified_by(crate::accessibility::id("composer-model-list"))
-                .wrap(list),
+            div()
+                .relative()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(list)
+                .child(crate::controls::scrollbar(
+                    "model-scroll",
+                    &picker.scroll,
+                    picker.focus.clone(),
+                )),
         );
+        let mut settings = scroll_rows.len();
         if let Some(choice) = &picker.selected
             && let Some(reasoning) =
                 model_info(&picker.catalog, choice).and_then(|m| m.reasoning.as_ref())
@@ -308,18 +356,19 @@ impl FileManager {
             let current = choice.thinking.as_ref().or(reasoning.initial.as_ref());
             let mut levels = div().flex().flex_wrap().gap(SPACE_3).px(SPACE_4);
             for level in &reasoning.levels {
-                let index = actions.len();
+                let index = settings;
+                settings += 1;
                 let mut next = choice.clone();
                 next.thinking = Some(level.clone());
                 let action = Pick::Model(Some(next));
                 let checked = current == Some(level);
-                actions.push(action.clone());
                 levels = levels.child(
                     Description::new(
                         ("composer-reasoning", index),
                         Role::RadioButton,
                         level_name(level),
                     )
+                    .focused_with(picker.control(index, cx))
                     .properties(move |node| node.set_toggled(checked.into()))
                     .press(
                         ComposerMenu::option(
@@ -327,12 +376,12 @@ impl FileManager {
                             ("composer-reasoning", index),
                             level_name(level),
                             checked,
-                            picker.cursor == Some(index),
                         ),
                         cx.listener(move |v, _, w, cx| {
                             v.pick_composer_option(action.clone(), w, cx)
                         }),
-                    ),
+                    )
+                    .inset_focus(),
                 );
             }
             let label = if self.chat.tab == crate::chat::PanelTab::Chat {
@@ -347,53 +396,62 @@ impl FileManager {
         if let Some(error) = &picker.error {
             panel = panel.child(heading(error.clone()));
         }
-        let settings = actions.len();
-        actions.push(Pick::Settings);
         panel
             .child(
-                Description::new("model-settings", Role::Button, "Model Settings").press(
-                    ComposerMenu::option(
-                        ui,
-                        "model-settings",
-                        "Model Settings",
-                        false,
-                        picker.cursor == Some(settings),
+                Description::new("model-settings", Role::Button, "Model Settings")
+                    .focused_with(picker.control(settings, cx))
+                    .press(
+                        ComposerMenu::option(ui, "model-settings", "Model Settings", false)
+                            .border_t(BORDER)
+                            .border_color(ui.palette.card_border)
+                            .text_color(ui.palette.link),
+                        cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
                     )
-                    .border_t(BORDER)
-                    .border_color(ui.palette.card_border)
-                    .text_color(ui.palette.link),
-                    cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
-                ),
+                    .inset_focus(),
             )
+            // GPUI buttons activate on key release. Acting on key down as
+            // well can apply a choice twice or reopen the returned trigger.
+            .capture_key_up(cx.listener(move |v, event: &gpui::KeyUpEvent, w, cx| {
+                if event.keystroke.key == "enter"
+                    && !event.keystroke.modifiers.modified()
+                    && v.chat.models.filter.read(cx).focus_handle(cx).is_focused(w)
+                {
+                    if let Some(choice) = first_result.clone() {
+                        v.pick_composer_option(choice, w, cx);
+                    }
+                    cx.stop_propagation();
+                    w.prevent_default();
+                }
+            }))
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
                 let p = &mut v.chat.models;
                 let key = event.keystroke.key.as_str();
                 let search = p.filterable() && p.filter.read(cx).focus_handle(cx).is_focused(w);
-                let last = actions.len() - 1;
+                let last = settings;
+                let cursor = p
+                    .controls
+                    .borrow()
+                    .iter()
+                    .take(last + 1)
+                    .position(|row| row.is_focused(w));
                 let ix = match key {
                     "escape" => {
-                        p.open = false;
-                        v.chat.input.read(cx).focus_handle(cx).focus(w);
+                        p.dismiss(w, cx);
                         None
                     }
-                    "enter" | "space" if !search || key == "enter" => {
-                        if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0))
-                            && (!search || ix < scroll_rows.len())
-                            && let Some(action) = actions.get(ix)
-                        {
-                            v.pick_composer_option(action.clone(), w, cx);
-                        }
+                    "enter" | "space" if !search || key == "enter" => None,
+                    "up" if cursor == Some(0) && p.filterable() => {
+                        p.filter.update(cx, |field, cx| field.focus(w, cx));
                         None
                     }
-                    "down" | "up" => Some(match (key, p.cursor) {
+                    "down" | "up" => Some(match (key, cursor) {
                         ("up", None | Some(0)) => last,
                         ("up", Some(i)) => i - 1,
                         (_, None) => 0,
-                        (_, Some(i)) => (i + 1) % actions.len(),
+                        (_, Some(i)) => (i + 1) % (last + 1),
                     }),
                     "left" | "right" if !search => {
-                        let Some(i) = p.cursor.filter(|&i| i >= scroll_rows.len() && i < last)
-                        else {
+                        let Some(i) = cursor.filter(|&i| i >= scroll_rows.len() && i < last) else {
                             return;
                         };
                         let start = scroll_rows.len();
@@ -409,10 +467,12 @@ impl FileManager {
                     _ => return,
                 };
                 if let Some(ix) = ix {
-                    v.chat.models.cursor = Some(ix);
-                    v.chat.models.focus.focus(w);
-                    if let Some(row) = scroll_rows.get(ix) {
-                        v.chat.models.scroll.scroll_to_item(*row);
+                    let p = &v.chat.models;
+                    p.control(ix, cx).focus(w);
+                    if ix == 0 {
+                        p.scroll.set_offset(gpui::Point::default());
+                    } else if let Some(row) = scroll_rows.get(ix) {
+                        p.scroll.scroll_to_item(*row);
                     }
                 }
                 cx.stop_propagation();
@@ -592,7 +652,9 @@ impl FileManager {
             expanded,
             crate::appearance::composer_context_hover(),
         )
-        .tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx));
+        .when(!expanded, |button| {
+            button.tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx))
+        });
         let button = Description::new(
             "conversation-context",
             Role::Button,
@@ -604,6 +666,7 @@ impl FileManager {
                 node.set_controls(vec![crate::accessibility::id("context-details")]);
             }
         })
+        .focused_with(self.chat.models.context_trigger.clone())
         .press(
             control,
             cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
@@ -693,19 +756,26 @@ impl FileManager {
             button,
             cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
         )
+        .track_focus(&self.chat.models.context_focus)
         .composer(self.chat.models.panel_bounds.get(), ComposerMenu::Context)
         .describe(
             Description::new("context-details", Role::Dialog, "Context")
-                .identified_by(crate::accessibility::id("context-details")),
+                .identified_by(crate::accessibility::id("context-details"))
+                .focused_with(self.chat.models.context_focus.clone()),
         )
         .replaced_by_menu(self.chat.models.open)
-        .when(expanded, |popover| popover.child(details))
+        .when(expanded, |popover| {
+            popover.child(details.track_focus(&self.chat.models.context_focus))
+        })
     }
 
     fn set_context_open(&mut self, open: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.chat.models.context_open = open;
         if open {
             self.chat.models.open = false;
+            self.chat.models.context_focus.focus(w);
+        } else if self.chat.models.context_focus.contains_focused(w, cx) {
+            self.chat.models.context_trigger.focus(w);
         }
         w.refresh();
         cx.notify();

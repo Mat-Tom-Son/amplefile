@@ -212,7 +212,7 @@ impl RenderOnce for MenuButton {
             IconButton::new(ui, self.id, self.label, glyph)
                 .size(size)
                 .selected(open)
-                .build()
+                .build_with_tooltip(!open)
         } else {
             MenuSurface::trigger(
                 ui,

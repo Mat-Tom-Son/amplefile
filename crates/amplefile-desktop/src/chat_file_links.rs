@@ -11,15 +11,27 @@ const MAX_CANDIDATES: usize = 32;
 const EXTENSIONS: &str = "csv c cc cpp cs css doc docm docx dot dotm dotx gif htm html h hpp ini java js jsx jpeg jpg json kt log md markdown pdf png ps1 py potx ppt pptm pptx rtf rb rs scss sh sql svg svelte swift toml ts tsx txt vue webp xls xlsb xlsm xlsx xml yaml yml";
 
 pub(super) fn candidate(value: &str, spaces: bool) -> Option<String> {
-    let value = value
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .replace('\\', "/");
+    let value = value.trim().trim_start_matches('<').trim_end_matches('>');
+    // Only explicit links and inline code can describe an absolute target.
+    // Do not accept an authority or normalize a parent component away.
+    let absolute = spaces && (value.starts_with("file:///") || value.starts_with('/'));
+    let value = if absolute {
+        value
+            .strip_prefix("file://")
+            .unwrap_or(value)
+            .strip_prefix('/')?
+    } else {
+        value
+    };
+    let value = value.replace('\\', "/");
     let decoded = percent_encoding::percent_decode_str(&value)
         .decode_utf8()
         .ok()?;
-    let mut path = decoded.strip_prefix("./").unwrap_or(&decoded);
+    let mut path = if absolute {
+        decoded.as_ref()
+    } else {
+        decoded.strip_prefix("./").unwrap_or(&decoded)
+    };
     if let Some((base, fragment)) = path.rsplit_once('#')
         && !fragment.is_empty()
         && fragment
@@ -60,7 +72,47 @@ pub(super) fn candidate(value: &str, spaces: bool) -> Option<String> {
             return None;
         }
     }
-    Some(path.into())
+    Some(if absolute {
+        format!("/{path}")
+    } else {
+        path.into()
+    })
+}
+
+// Absolute paths must never take the unique-basename fallback. The same
+// ownership, visibility and symlink checks run here and again at click time.
+fn resolve(
+    state: &Path,
+    scope: &ConnectedFolder,
+    names: &[String],
+    cancelled: &AtomicBool,
+) -> amplefile_core::CoreResult<HashMap<String, PathBuf>> {
+    let (absolute, relative): (Vec<_>, Vec<_>) = names
+        .iter()
+        .take(MAX_CANDIDATES)
+        .cloned()
+        .partition(|name| Path::new(name).is_absolute());
+    let mut results = amplefile_core::resolve_chat_file_links(state, scope, &relative, cancelled)?;
+    let exact = absolute
+        .iter()
+        .filter_map(|name| {
+            let path = Path::new(name).strip_prefix(&scope.root).ok()?;
+            (!path.as_os_str().is_empty()).then_some((name, path.to_str()?.to_owned()))
+        })
+        .collect::<Vec<_>>();
+    if !exact.is_empty() && !cancelled.load(Ordering::Relaxed) {
+        let paths = exact
+            .iter()
+            .map(|(_, path)| path.clone())
+            .collect::<Vec<_>>();
+        let valid = amplefile_core::exact_chat_files(state, scope, &paths)?;
+        for (name, path) in exact {
+            if valid.contains(&path) {
+                results.insert(name.clone(), path.into());
+            }
+        }
+    }
+    Ok(results)
 }
 
 pub(super) fn mentions(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
@@ -120,9 +172,10 @@ impl FileLinks {
                     let names = s.queue.drain(..n).collect::<Vec<_>>();
                     let (state, scope, cancelled) =
                         (s.state.clone(), s.scope.clone(), s.cancelled.clone());
-                    Some(cx.background_executor().spawn(async move {
-                        amplefile_core::resolve_chat_file_links(&state, &scope, &names, &cancelled)
-                    }))
+                    Some(
+                        cx.background_executor()
+                            .spawn(async move { resolve(&state, &scope, &names, &cancelled) }),
+                    )
                 });
                 let Ok(Some(work)) = work else { break };
                 if let Ok(results) = work.await
@@ -156,14 +209,9 @@ impl FileLinks {
             let valid = w
                 .background_executor()
                 .spawn(async move {
-                    amplefile_core::resolve_chat_file_links(
-                        &state,
-                        &scope,
-                        std::slice::from_ref(&name),
-                        &cancelled,
-                    )
-                    .ok()
-                    .and_then(|mut paths| paths.remove(&name))
+                    resolve(&state, &scope, std::slice::from_ref(&name), &cancelled)
+                        .ok()
+                        .and_then(|mut paths| paths.remove(&name))
                 })
                 .await;
             if valid.as_ref() != Some(&expected) {
@@ -216,6 +264,46 @@ impl FileManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_file_urls_are_exact_and_bound_to_the_current_folder() -> std::io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let state = temp.path().join("state");
+        let root = temp.path().join("Stock Check");
+        std::fs::create_dir_all(root.join("sub"))?;
+        let folder = amplefile_core::Registry::connect(&state, &root)?;
+        let root = folder.root.clone();
+        std::fs::write(root.join("stock.txt"), "ready")?;
+        std::fs::write(root.join("sub/other.txt"), "held")?;
+        let outside = temp.path().join("stock.txt");
+        std::fs::write(&outside, "outside")?;
+        std::os::unix::fs::symlink(&outside, root.join("alias.txt"))?;
+        let path = |file: &Path| {
+            candidate(url::Url::from_file_path(file).unwrap().as_str(), true).unwrap()
+        };
+        let stock = path(&root.join("stock.txt"));
+        let names = vec![
+            stock.clone(),
+            path(&root.join("alias.txt")),
+            path(&outside),
+            path(&root.join("other.txt")),
+        ];
+        let cancelled = AtomicBool::new(false);
+        assert_eq!(
+            resolve(&state, &folder, &names, &cancelled)?,
+            HashMap::from([(stock, PathBuf::from("stock.txt"))])
+        );
+        std::fs::remove_file(root.join("stock.txt"))?;
+        assert!(resolve(&state, &folder, &names, &cancelled)?.is_empty());
+        for bad in [
+            "file://host/stock.txt",
+            "file:///a/%2e%2e/stock.txt",
+            "file:////a/stock.txt",
+            "file:///a/.amplefile/stock.txt",
+        ] {
+            assert_eq!(candidate(bad, true), None, "{bad}");
+        }
+        Ok(())
+    }
     #[test]
     fn matches_release_style_markdown_and_prose_candidates() {
         assert_eq!(

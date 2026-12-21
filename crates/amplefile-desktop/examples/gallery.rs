@@ -417,7 +417,7 @@ impl Gallery {
             .child(
                 div().flex().items_start().child(
                     MenuSurface::frame(div(), ui).child(
-                        MenuSurface::items(ui, "quick-menu", px(800.), false, false)
+                        MenuSurface::items(ui, "quick-menu", gpui::size(px(800.), px(800.)), false)
                             .child(MenuRow::render(
                                 ui,
                                 "customize-menu",
@@ -581,20 +581,8 @@ impl Gallery {
                 ComposerMenu::Models { agent: false }
                     .surface(ui, AGENT_WIDTH, AGENT_HEIGHT, self.panel)
                     .child(ComposerMenu::heading(ui, "Model for Next Message"))
-                    .child(ComposerMenu::option(
-                        ui,
-                        "default-model",
-                        model,
-                        true,
-                        false,
-                    ))
-                    .child(ComposerMenu::option(
-                        ui,
-                        "other-model",
-                        "Pi default",
-                        false,
-                        false,
-                    )),
+                    .child(ComposerMenu::option(ui, "default-model", model, true))
+                    .child(ComposerMenu::option(ui, "other-model", "Pi default", false)),
             )
             .child(
                 ComposerMenu::Context

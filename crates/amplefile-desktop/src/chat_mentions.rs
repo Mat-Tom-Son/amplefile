@@ -1,9 +1,12 @@
 use super::*;
-use crate::appearance::theme::Color;
-use crate::{appearance::rgb, controls::ControlFeedback};
+use crate::semantics::{Click, Description};
+use accesskit::Role;
+use amplefile_desktop::ui::MenuSurface;
 use amplefile_desktop::ui::tokens::*;
 use gpui::{Div, EntityInputHandler, div};
-use gpui_component::input::{Escape, IndentInline, MoveDown, MoveUp};
+use gpui_component::input::{
+    Escape, IndentInline, MoveDown, MoveEnd, MoveHome, MovePageDown, MovePageUp, MoveUp,
+};
 use std::ops::Range;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -166,11 +169,7 @@ fn matching(workers: &[Worker], query: &str) -> Vec<usize> {
         })
         .collect();
     matches.sort_by_key(|(rank, _)| *rank);
-    matches
-        .into_iter()
-        .take(6)
-        .map(|(_, worker)| worker)
-        .collect()
+    matches.into_iter().map(|(_, worker)| worker).collect()
 }
 
 fn addressed(text: &str, workers: &[Worker]) -> Vec<String> {
@@ -220,13 +219,69 @@ pub(super) struct WorkerRegistry {
     workers: Vec<Worker>,
 }
 
+// This is the height of the menu, not a limit on matching Workers.
+const VISIBLE_ROWS: usize = 6;
+
 #[derive(Default)]
 pub(super) struct Menu {
     mention: Option<Mention>,
     dismissed: bool,
     selected: usize,
     options: Vec<usize>,
+    scroll: gpui::ScrollHandle,
+    pointer: Option<gpui::Point<gpui::Pixels>>,
+    measure: std::cell::Cell<bool>,
     pub(super) draft_addresses_worker: bool,
+}
+
+#[derive(Copy, Clone)]
+enum Page {
+    First,
+    Last,
+    Previous,
+    Next,
+}
+
+impl Menu {
+    // Descriptions arrive asynchronously and can change the height of any
+    // row above the selection. Keyboard navigation keeps its target in view,
+    // while wheel navigation follows the new row beneath the pointer.
+    fn reflow(&self) {
+        if self.pointer.is_none() {
+            self.scroll.scroll_to_item(self.selected);
+        }
+        self.measure.set(true);
+    }
+
+    fn page_target(&self, page: Page) -> Option<usize> {
+        let last = self.options.len().checked_sub(1)?;
+        let step = self
+            .scroll
+            .bottom_item()
+            .saturating_sub(self.scroll.top_item())
+            .max(1);
+        Some(match page {
+            Page::First => 0,
+            Page::Last => last,
+            Page::Previous => self.selected.saturating_sub(step),
+            Page::Next => (self.selected + step).min(last),
+        })
+    }
+
+    // Wheel events can move a new row under a stationary pointer without
+    // firing mouse-move. Keep the highlight and the target of Return in sync.
+    fn row_under_pointer(&self, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
+        let scroll = &self.scroll;
+        if !scroll.bounds().contains(&position) {
+            return None;
+        }
+        let y = position.y - scroll.offset().y;
+        (scroll.top_item()..=scroll.bottom_item()).find(|&i| {
+            scroll
+                .bounds_for_item(i)
+                .is_some_and(|row| row.top() <= y && y < row.bottom())
+        })
+    }
 }
 
 #[derive(Default)]
@@ -246,7 +301,7 @@ impl FileManager {
         if input.is_some() {
             return true;
         }
-        if self.mention_options().len() > 0 {
+        if self.worker_mentions_open() {
             self.dismiss_worker_mentions(cx);
             return true;
         }
@@ -275,6 +330,7 @@ impl FileManager {
             return;
         }
         self.chat.worker_registry.version = version;
+        self.chat.role_purposes = RolePurposes::default();
         self.chat.worker_registry.workers = if self.agent || source.is_some() {
             workers(&self.sidebar.folders, source)
         } else {
@@ -324,17 +380,36 @@ impl FileManager {
         menu.options = menu.mention.as_ref().map_or_else(Vec::new, |mention| {
             matching(&self.chat.worker_registry.workers, &mention.query)
         });
+        menu.scroll = gpui::ScrollHandle::new();
+        menu.selected = 0;
+        menu.pointer = None;
+        menu.reflow();
+        self.watch_visible_purposes(cx);
+        let purposes = &mut self.chat.role_purposes;
+        purposes
+            .names
+            .retain(|id, _| purposes.targets.contains_key(id));
+    }
+
+    // Watch only the visible rows and a little overscan. A long registry
+    // must not turn typing "@" into a filesystem watch on every folder.
+    fn watch_visible_purposes(&mut self, cx: &mut Context<Self>) {
+        let menu = &self.chat.mentions;
+        let start = menu.scroll.top_item().saturating_sub(1);
+        let stop = (menu.scroll.bottom_item() + 2).max(VISIBLE_ROWS + 1);
         let targets: HashMap<_, _> = self
             .mention_options()
+            .enumerate()
+            .filter(|(i, _)| (start..stop).contains(i) || *i == menu.selected)
+            .map(|(_, worker)| worker)
             .map(|worker| (worker.folder.id.clone(), worker.folder.root.clone()))
             .collect();
         let purposes = &mut self.chat.role_purposes;
         purposes
             .targets
             .retain(|id, (root, _)| targets.get(id) == Some(root));
-        purposes
-            .names
-            .retain(|id, _| purposes.targets.contains_key(id));
+        // Retain measured text for this list while off-screen. Dropping
+        // the watches is enough. Shrinking rows would shift the viewport.
         let generation = self.chat.generation;
         for (id, root) in targets {
             if purposes.targets.contains_key(&id) {
@@ -371,6 +446,7 @@ impl FileManager {
                                     names.remove(&id);
                                 }
                             }
+                            v.chat.mentions.reflow();
                             cx.notify();
                         }
                         true
@@ -384,6 +460,25 @@ impl FileManager {
             });
             purposes.targets.insert(target, (path, task));
         }
+    }
+
+    fn measured_worker_menu(&mut self, cx: &mut Context<Self>) {
+        let menu = &mut self.chat.mentions;
+        if menu.dismissed || menu.options.is_empty() || menu.measure.get() {
+            return;
+        }
+        if let Some(position) = menu.pointer
+            && let Some(index) = menu.row_under_pointer(position)
+            && index != menu.selected
+        {
+            menu.selected = index;
+            cx.notify();
+        }
+        self.watch_visible_purposes(cx);
+    }
+
+    pub(super) fn worker_mentions_open(&self) -> bool {
+        self.mention_options().len() > 0
     }
 
     fn mention_options(&self) -> impl ExactSizeIterator<Item = &Worker> {
@@ -425,76 +520,164 @@ impl FileManager {
         cx.notify();
     }
 
-    pub(super) fn worker_mentions(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn describe_worker_mentions(&self, node: &mut accesskit::Node) {
+        let menu = &self.chat.mentions;
+        if let Some(active) = self.mention_options().nth(menu.selected) {
+            node.set_auto_complete(accesskit::AutoComplete::List);
+            node.set_expanded(true);
+            node.set_controls(vec![crate::accessibility::id("worker-mentions")]);
+            node.set_active_descendant(crate::accessibility::id(("mention", &active.folder.id)));
+        }
+    }
+
+    pub(super) fn worker_mentions(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let options = self.mention_options();
         if options.len() == 0 {
             return None;
         }
-        let selected = self.chat.mentions.selected.min(options.len() - 1);
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .p(SPACE_4)
-                .rounded(RADIUS_MENU)
-                .bg(rgb(Color::Button))
-                .border_1()
-                .border_color(rgb(Color::ButtonHover))
-                .children(options.enumerate().map(|(index, worker)| {
-                    let purpose = self
-                        .chat
-                        .role_purposes
-                        .names
-                        .get(&worker.folder.id)
-                        .cloned();
+        let menu = &self.chat.mentions;
+        if menu.measure.replace(false) {
+            // Read offsets after the list has laid out and clamped any
+            // overscroll. The keys and wheel both use this geometry.
+            let view = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                let _ = view.update(cx, |v, cx| v.measured_worker_menu(cx));
+            });
+        }
+        let ui = crate::appearance::overlay_ui();
+        let row_height =
+            (ui.metrics.menu_row() + SPACE_4).max(ui.metrics.line(Text::Body) + SPACE_8);
+        let described_height =
+            (ui.metrics.line(Text::Body) + ui.metrics.line(Text::Caption) + SPACE_8)
+                .max(row_height);
+        let line = if self.chat.role_purposes.names.is_empty() {
+            row_height
+        } else {
+            described_height
+        };
+        let rows = (window.viewport_size().height * 0.45 / line)
+            .floor()
+            .clamp(1., VISIBLE_ROWS as f32);
+        let height = line * rows;
+        let list = div()
+            .id("worker-mention-list")
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .max_h(height)
+            .overflow_y_scroll()
+            .track_scroll(&menu.scroll)
+            .on_scroll_wheel(cx.listener(|v, event: &gpui::ScrollWheelEvent, _, cx| {
+                let menu = &mut v.chat.mentions;
+                menu.pointer = Some(event.position);
+                menu.reflow();
+                cx.notify();
+                cx.stop_propagation();
+            }))
+            .children(options.enumerate().map(|(index, worker)| {
+                let purpose = self.chat.role_purposes.names.get(&worker.folder.id);
+                let selected = index == menu.selected;
+                let key = crate::accessibility::id(("mention", &worker.folder.id));
+                let click: Click = std::rc::Rc::new(cx.listener(move |v, _, w, cx| {
+                    v.chat.mentions.selected = index;
+                    v.choose_worker(w, cx);
+                }));
+                let ink = if selected {
+                    ui.palette.on_accent
+                } else {
+                    ui.palette.text
+                };
+                let secondary = if selected { ink } else { ui.palette.muted };
+                Description::new(
+                    ("worker-mention", key.0),
+                    Role::ListBoxOption,
+                    worker.name.clone(),
+                )
+                .identified_by(key)
+                .properties(|node| {
+                    node.set_selected(selected);
+                    if let Some(purpose) = purpose {
+                        node.set_description(purpose.clone());
+                    }
+                })
+                .click(click.clone())
+                .wrap(
                     div()
-                        .id(("worker-mention", index))
+                        .id(("mention-option", key.0))
                         .flex()
+                        .flex_shrink_0()
+                        .min_h(if purpose.is_some() {
+                            described_height
+                        } else {
+                            row_height
+                        })
                         .items_center()
                         .gap(SPACE_8)
-                        .min_h(if purpose.is_some() {
-                            AGENT_HEADER_HEIGHT
-                        } else {
-                            TITLE_ROW_HEIGHT
-                        })
-                        .pl(SPACE_8 + NAV_INDENT * worker.depth as f32)
+                        .pl(SPACE_8 + NAV_INDENT * worker.depth.min(5) as f32)
                         .pr(SPACE_8)
-                        .rounded(RADIUS_COMPACT)
-                        .control_feedback()
-                        .when(index == selected, |row| row.bg(rgb(Color::ButtonHover)))
+                        .py(SPACE_4)
+                        .rounded(RADIUS_SMALL)
+                        .when(selected, |row| row.bg(ui.palette.accent))
                         .child(
                             gpui::svg()
                                 .path("folder")
                                 .size(SPACE_14)
-                                .text_color(rgb(Color::TextMuted))
+                                .text_color(secondary)
                                 .flex_shrink_0(),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
+                                .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().child(worker.name.clone()))
+                                .child(
+                                    ui.folder_label("name", worker.name.clone(), Text::Body)
+                                        .w_full()
+                                        .text_color(ink),
+                                )
                                 .when_some(purpose, |text, purpose| {
-                                    text.child(crate::views::caption(purpose).truncate())
+                                    text.child(
+                                        ui.hinted_label("purpose", purpose.clone(), Text::Caption)
+                                            .w_full()
+                                            .text_color(secondary),
+                                    )
                                 }),
                         )
-                        .on_hover(cx.listener(move |v, inside: &bool, _, cx| {
-                            if *inside {
-                                v.chat.mentions.selected = index;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(move |v, _, w, cx| {
-                            v.chat.mentions.selected = index;
-                            v.choose_worker(w, cx);
-                        }))
-                })),
+                        .on_mouse_move(cx.listener(
+                            move |v, event: &gpui::MouseMoveEvent, _, cx| {
+                                v.chat.mentions.pointer = Some(event.position);
+                                if v.chat.mentions.selected != index {
+                                    v.chat.mentions.selected = index;
+                                    cx.notify();
+                                }
+                            },
+                        ))
+                        .on_click(move |event, w, cx| click(event, w, cx)),
+                )
+            }));
+        Some(
+            MenuSurface::frame(div().p(SPACE_4).occlude(), ui).child(
+                Description::new("worker-mentions", Role::ListBox, "Workers")
+                    .identified_by(crate::accessibility::id("worker-mentions"))
+                    .overlay()
+                    .wrap(list),
+            ),
         )
     }
 
     pub(super) fn mention_keys(&self, input: Div, cx: &Context<Self>) -> Div {
         input
+            .capture_action(
+                cx.listener(|v, _: &MoveHome, w, cx| v.page_workers(Page::First, w, cx)),
+            )
+            .capture_action(cx.listener(|v, _: &MoveEnd, w, cx| v.page_workers(Page::Last, w, cx)))
+            .capture_action(
+                cx.listener(|v, _: &MovePageUp, w, cx| v.page_workers(Page::Previous, w, cx)),
+            )
+            .capture_action(
+                cx.listener(|v, _: &MovePageDown, w, cx| v.page_workers(Page::Next, w, cx)),
+            )
             .capture_action(cx.listener(|v, _: &MoveUp, _, cx| {
                 v.move_worker(-1, cx);
             }))
@@ -511,20 +694,51 @@ impl FileManager {
             }))
     }
 
+    fn page_workers(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        // Command-Left/Right and Control-A/E also map to MoveHome/End.
+        // Keep those line-editing shortcuts in the composer.
+        let mods = w.modifiers();
+        if mods.platform || mods.control || mods.shift || mods.alt {
+            cx.propagate();
+        } else if let Some(index) = self.chat.mentions.page_target(page) {
+            cx.stop_propagation();
+            self.highlight_worker(index, cx);
+        }
+    }
+
     fn move_worker(&mut self, direction: isize, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let len = self.mention_options().len();
         if len > 0 {
-            self.chat.mentions.selected = (self.chat.mentions.selected as isize + direction)
-                .rem_euclid(len as isize) as usize;
-            cx.notify();
+            let next = (self.chat.mentions.selected as isize + direction).rem_euclid(len as isize);
+            self.highlight_worker(next as usize, cx);
         }
+    }
+
+    fn highlight_worker(&mut self, index: usize, cx: &mut Context<Self>) {
+        let menu = &mut self.chat.mentions;
+        menu.selected = index;
+        menu.pointer = None;
+        menu.reflow();
+        cx.notify();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paging_matches_all_workers_including_the_last_page() {
+        let mut menu = Menu::default();
+        assert_eq!(menu.page_target(Page::Last), None);
+        menu.options = (0..17).collect();
+        assert_eq!(menu.page_target(Page::Last), Some(16));
+        assert_eq!(menu.page_target(Page::Previous), Some(0));
+        menu.selected = 16;
+        assert_eq!(menu.page_target(Page::Next), Some(16));
+        assert_eq!(menu.page_target(Page::First), Some(0));
+    }
 
     #[test]
     fn word_boundaries_and_utf16_replacement_match_the_worker_composer() {
@@ -570,6 +784,9 @@ mod tests {
                 amplefile_core::Registry::connect(&state, &path)
             })
             .collect::<std::io::Result<Vec<_>>>()?;
+        let agent = workers(&folders, None);
+        assert_eq!(matching(&agent, ""), (0..folders.len()).collect::<Vec<_>>());
+        assert_eq!(matching(&agent, "workshop").len(), 1);
         let options = workers(&folders, Some(&folders[0]));
         assert_eq!(
             options

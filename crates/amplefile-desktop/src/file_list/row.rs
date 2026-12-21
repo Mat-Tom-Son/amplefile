@@ -211,7 +211,7 @@ impl FileManager {
                         .flex_1()
                         .child(FileRow::icon().child(icon))
                         .child(
-                            ui.ellipsis(name_text.clone(), tokens::Text::Body)
+                            ui.file_label(name_text.clone(), tokens::Text::Body, folder)
                                 .when_some(name_opacity, |name, opacity| name.opacity(opacity)),
                         ),
                 ))
@@ -222,13 +222,15 @@ impl FileManager {
                     ResultColumns::detail(FileRow::detail(ui, selected && focused))
                         .child(date.clone()),
                 ))
-                .child(table_cell(
-                    accessible,
-                    2,
-                    &location,
-                    ResultColumns::location(FileRow::detail(ui, selected && focused))
-                        .child(location.clone()),
-                ));
+                .when(kind_width > Pixels::ZERO, |row| {
+                    row.child(table_cell(
+                        accessible,
+                        2,
+                        &location,
+                        ResultColumns::location(FileRow::detail(ui, selected && focused))
+                            .child(location.clone()),
+                    ))
+                });
         } else {
             let mut name = FileRow::name()
                 .id(("entry-name", i))
@@ -243,7 +245,7 @@ impl FileManager {
                 )
                 .child(FileRow::icon().child(glyph(ui.metrics.file_icon(), is_link)))
                 .child(
-                    ui.ellipsis(name_text.clone(), tokens::Text::Body)
+                    ui.file_label(name_text.clone(), tokens::Text::Body, folder)
                         .when_some(name_opacity, |name, opacity| name.opacity(opacity)),
                 )
                 .when(changed, |r| {

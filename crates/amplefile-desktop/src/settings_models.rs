@@ -53,6 +53,7 @@ pub(super) fn model_trigger(
     name: String,
     provider: Option<gpui::SharedString>,
     enabled: bool,
+    open: bool,
 ) -> Button {
     let ui = crate::appearance::ui();
     let width = columns.picker_width();
@@ -60,9 +61,10 @@ pub(super) fn model_trigger(
         .w(width)
         .child(
             Select::label_with_secondary_text(ui, name.clone(), provider)
-                .w(Select::content_width(width)),
+                .w(Select::content_width(width))
+                .max_w(Select::content_width(width)),
         )
-        .tooltip(name)
+        .when(!open, |trigger| trigger.tooltip(name))
         .disabled(!enabled)
 }
 
@@ -87,6 +89,11 @@ impl Settings {
             });
         } else if self.model_row == Some(index) {
             self.model_row = None;
+            // The popover may consume Escape before the Settings handler.
+            // Keep keyboard focus inside the dialog when Search disappears.
+            if self.filter.read(cx).focus_handle(cx).is_focused(w) {
+                self.focus_page_tab(self.page, w);
+            }
         }
         cx.notify();
     }
@@ -138,21 +145,28 @@ impl Settings {
                 ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let value = label.clone();
             let provider = model.choice.as_ref().map(|choice| choice.id.label().into());
-            let trigger = model_trigger(columns, ("settings-model-row", i), label, provider, ready)
-                .accessible_as(Role::ComboBox, model.label.clone())
-                .accessible_properties(move |node| {
-                    node.set_has_popup(accesskit::HasPopup::Listbox);
-                    node.set_expanded(open);
-                    node.set_value(value);
-                })
-                .when(target, |trigger| {
-                    trigger.accessible_focus(self.model_destination_focus.clone())
-                })
-                .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
-                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                        s.open_model_row(i, !open, w, cx);
-                    }
-                }));
+            let trigger = model_trigger(
+                columns,
+                ("settings-model-row", i),
+                label,
+                provider,
+                ready,
+                open,
+            )
+            .accessible_as(Role::ComboBox, model.label.clone())
+            .accessible_properties(move |node| {
+                node.set_has_popup(accesskit::HasPopup::Listbox);
+                node.set_expanded(open);
+                node.set_value(value);
+            })
+            .when(target, |trigger| {
+                trigger.accessible_focus(self.model_destination_focus.clone())
+            })
+            .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    s.open_model_row(i, !open, w, cx);
+                }
+            }));
             let mut picker = MotionPopover::new(
                 ("settings-picker", i),
                 open,
@@ -170,6 +184,7 @@ impl Settings {
                     .with_parent(page_panel_id())
                     .wrap(
                         col()
+                            .min_h_0()
                             .w(columns.picker_width().max(SETTINGS_MODEL_PICKER_MIN_WIDTH))
                             .gap(SPACE_4)
                             .child(semantics::input(
@@ -181,7 +196,8 @@ impl Settings {
                                     crate::appearance::ui(),
                                     FieldKind::Settings,
                                     Input::new(&self.filter),
-                                ),
+                                )
+                                .flex_shrink_0(),
                             ))
                             .child(models::options(
                                 &self.catalog,

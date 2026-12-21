@@ -1,7 +1,7 @@
 [
   {
     "name": "find_roots",
-    "description": "Find a bounded, ranked set of controllable UI roots (windows, menus, sheets) with @r refs, geometry and focus state. Call it first: observe_ui needs an @r ref from here.",
+    "description": "Find accessible Mac windows and dialogs. For an app the person wants opened, use your shell's /usr/bin/open -a with the quoted app name, then call find_roots. Allow for launch time if the first result is empty. Pass a window ref to observe_ui. Use named controls in the background when possible. For pointer input, choose a window and observe it in visual mode. After a right click, find the same app’s menu by PID with kind menu and observe that root in visualText mode. In a Mac Open or Save panel, use Command-Shift-G for a known path. Check the path before Return. For Open use the file path and verify selection. For Save use the folder path, then check Where and set and verify the filename in Save As. On a dialog change use the new @r ref from act_ui or find_roots by PID. In a custom picker inspect the available controls or use visualText for drawn rows.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -27,9 +27,8 @@
           "type": "string",
           "enum": [
             "window",
-            "menu",
-            "sheet",
             "popover",
+            "menu",
             "dialog"
           ],
           "description": "Exact type of accessible window."
@@ -40,7 +39,7 @@
   },
   {
     "name": "observe_ui",
-    "description": "Observe an exact accessible macOS window and return a bounded semantic outline with a stateId.",
+    "description": "Observe one window. Default fused returns accessible controls without a screenshot. Choose visual for a window PNG or visualText for the PNG and local OCR. For image targets, use the returned pixel dimensions and stateId. Screen Recording is required for image modes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -52,7 +51,9 @@
           "type": "string",
           "enum": [
             "fused",
-            "semantic"
+            "semantic",
+            "visual",
+            "visualText"
           ],
           "description": "Observation mode, default fused"
         }
@@ -145,7 +146,7 @@
   },
   {
     "name": "act_ui",
-    "description": "Perform one or more precisely targeted, checked actions and return the successor state. Pass dependent click and type steps together, and use expect for an observable completion. After clicking an editable region, omit ref from typeText or keypress so input follows the focus the click established.",
+    "description": "Act on one observed window. Prefer press by exact button label or setText by editable ref for background work. For physical input, focus the window first. Coordinates are pixels in its latest visual or visualText image, from top left. Click a field before typing. Use one keypress per chord. Verify effects with expect or the returned state before more input. Do not repeat uncertain actions. Use a fresh call ID for changed arguments.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -155,6 +156,7 @@
         },
         "expect": {
           "type": "object",
+          "description": "Use text, ref with value, or a scoped role. A timeout alone is invalid.",
           "properties": {
             "ref": {
               "type": "string",
@@ -168,8 +170,7 @@
             },
             "text": {
               "type": "string",
-              "description": "Text that must match",
-              "maxLength": 512
+              "description": "Text that must match"
             },
             "role": {
               "type": "string",
@@ -178,7 +179,7 @@
             },
             "value": {
               "type": "string",
-              "description": "Exact normalized value; normally pair with ref"
+              "description": "Exact normalized value. Requires ref."
             },
             "until": {
               "type": "string",
@@ -208,13 +209,30 @@
                   },
                   "ref": {
                     "type": "string",
-                    "description": "Actionable outline ref"
+                    "description": "Observed @e ref. Required if the button label is missing or ambiguous."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "Exact Button name from this observation. If ref is also given, both must match.",
+                    "minLength": 1
                   }
                 },
                 "required": [
-                  "action",
-                  "ref"
-                ]
+                  "action"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "label"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "ref"
+                    ]
+                  }
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "object",
@@ -234,12 +252,395 @@
                   "action",
                   "ref",
                   "text"
-                ]
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "focus"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "click"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Observed @e ref for a control or recognized text in the current window image"
+                  },
+                  "button": {
+                    "type": "string",
+                    "description": "Default left",
+                    "enum": [
+                      "left",
+                      "middle",
+                      "right"
+                    ]
+                  },
+                  "clickCount": {
+                    "type": "integer",
+                    "description": "Single, double or triple click",
+                    "minimum": 1,
+                    "maximum": 3
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "ref"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "click"
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "Horizontal position in image pixels",
+                    "minimum": 0
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Vertical position in image pixels",
+                    "minimum": 0
+                  },
+                  "button": {
+                    "type": "string",
+                    "description": "Default left",
+                    "enum": [
+                      "left",
+                      "middle",
+                      "right"
+                    ]
+                  },
+                  "clickCount": {
+                    "type": "integer",
+                    "description": "Single, double or triple click",
+                    "minimum": 1,
+                    "maximum": 3
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "moveMouse"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Observed @e ref for a control or recognized text in the current window image"
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "description": "Motion duration in milliseconds",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "ref"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "moveMouse"
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "Horizontal position in image pixels",
+                    "minimum": 0
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Vertical position in image pixels",
+                    "minimum": 0
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "description": "Motion duration in milliseconds",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "scroll"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Observed @e ref for a control or recognized text in the current window image"
+                  },
+                  "scrollX": {
+                    "type": "number",
+                    "description": "Horizontal pixels, positive right"
+                  },
+                  "scrollY": {
+                    "type": "number",
+                    "description": "Vertical pixels, positive down"
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "ref"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "scroll"
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "Horizontal position in image pixels",
+                    "minimum": 0
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Vertical position in image pixels",
+                    "minimum": 0
+                  },
+                  "scrollX": {
+                    "type": "number",
+                    "description": "Horizontal pixels, positive right"
+                  },
+                  "scrollY": {
+                    "type": "number",
+                    "description": "Vertical pixels, positive down"
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "drag"
+                  },
+                  "path": {
+                    "type": "array",
+                    "description": "Waypoints from press through release, within this window",
+                    "minItems": 2,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Horizontal position in image pixels",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Vertical position in image pixels",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "description": "Motion duration in milliseconds",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "modifiers": {
+                    "type": "array",
+                    "description": "Modifiers held with this gesture",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "control",
+                        "shift",
+                        "option"
+                      ]
+                    }
+                  },
+                  "button": {
+                    "type": "string",
+                    "description": "Default left",
+                    "enum": [
+                      "left",
+                      "middle",
+                      "right"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "typeText"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Optional @e ref. When supplied it must already have keyboard focus"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "Unicode text to insert at keyboard focus, preserving the clipboard"
+                  }
+                },
+                "required": [
+                  "action",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "keypress"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Optional @e ref. When supplied it must already have keyboard focus"
+                  },
+                  "keys": {
+                    "type": "array",
+                    "description": "One key or a chord with modifiers first, such as [\"command\",\"a\"], [\"shift\",\"tab\"], [\"return\"], [\"left\"].",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "keys"
+                ],
+                "additionalProperties": false
               }
             ]
           },
-          "minItems": 1,
-          "maxItems": 20
+          "minItems": 1
         }
       },
       "required": [
@@ -291,8 +692,7 @@
         },
         "text": {
           "type": "string",
-          "description": "Text that must match",
-          "maxLength": 512
+          "description": "Text that must match"
         },
         "role": {
           "type": "string",
@@ -301,7 +701,7 @@
         },
         "value": {
           "type": "string",
-          "description": "Exact normalized value; normally pair with ref"
+          "description": "Exact normalized value. Requires ref."
         },
         "until": {
           "type": "string",

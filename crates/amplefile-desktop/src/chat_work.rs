@@ -50,7 +50,9 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let description = Description::new("work-progress", Role::Group, "Work Progress");
-        let interaction = self.interaction_form(window, cx);
+        let interaction = self
+            .interaction_form(self.chat.transcript.focus_scroll(), window, cx)
+            .map(|card| card.body);
         let questions = self.question_cards(cx);
         let request_margin = if self.agent { SPACE_5 } else { SPACE_12 };
         let Some(work) = self.chat.questions.work.as_ref() else {
@@ -316,17 +318,17 @@ impl FileManager {
             }
             if expanded {
                 progress = progress.children(work.children.iter().enumerate().map(|(i, child)| {
+                    let ui = crate::appearance::ui();
                     let line = row()
-                        .items_start()
-                        .justify_between()
-                        .gap(SPACE_12)
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
-                                .child(child.title.clone()),
-                        )
-                        .child(caption(child.label.clone()));
+                        .w_full()
+                        .min_w_0()
+                        .gap(SPACE_8)
+                        .child(ui.hinted_label(
+                            ("delegated-title", i),
+                            child.title.clone(),
+                            Text::Compact,
+                        ))
+                        .child(caption(child.label.clone()).flex_shrink_0());
                     semantics::text(
                         ("delegated-work-row", i),
                         format!("{}, {}", child.title, child.label),
@@ -346,55 +348,104 @@ impl FileManager {
         }
         Some(description.wrap(
             progress.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
-                let name = Path::new(&file.path)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&file.path);
-                let description =
-                    Description::new(("work-result-file", index), Role::Button, name.to_owned())
-                        .properties(|node| {
-                            node.set_description(file.connected_folder_name.clone())
-                        });
-                let tooltip = format!("{} · {}", file.connected_folder_name, file.path);
-                description.press(
-                    row()
-                        .id(("work-result-file", index))
-                        .min_h(QUESTION_OPTION_HEIGHT)
-                        .px(SPACE_8)
-                        .border_1()
-                        .border_color(gpui::transparent_black())
-                        .rounded(RADIUS_SMALL)
-                        .w_full()
-                        .justify_between()
-                        .text_color(rgb(Color::Text))
-                        .hover(|style| style.text_color(rgb(Color::AccentText)))
-                        .map(|mut row| {
-                            row.interactivity()
-                                .set_style_transition(gpui::StyleTransition {
-                                    easing: crate::motion::ease,
-                                    ..crate::controls::transition(120, None)
-                                });
-                            row
-                        })
-                        .child(
-                            div()
-                                .text_size(crate::appearance::ui().metrics.font(Text::Body))
-                                .min_w_0()
-                                .truncate()
-                                .child(name.to_owned()),
-                        )
-                        .child(
-                            div()
-                                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
-                                .opacity(0.6)
-                                .flex_shrink_0()
-                                .child(format!("{} · Open File", file.connected_folder_name)),
-                        )
-                        .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx)),
-                    cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
-                )
+                self.work_file_button(("work-result-file", index), file, None, cx)
             })),
         ))
+    }
+
+    /// Worker replies and delegated results share a control. Keep the
+    /// filename and its location on independent lines, with Open visible
+    /// even when both labels are long.
+    pub(super) fn work_file_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        file: WorkFile,
+        action: Option<(&'static str, gpui::Pixels)>,
+        cx: &Context<Self>,
+    ) -> semantics::Press {
+        let ui = crate::appearance::ui();
+        let id = id.into();
+        let path = Path::new(&file.path);
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&file.path);
+        let folder = &file.connected_folder_name;
+        let parent = path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|p| p.to_str())
+            .unwrap_or(folder);
+        let (title, detail, label) = if let Some((verb, available)) = action {
+            let label = format!("{verb} {name}, {folder}");
+            // At narrow reading measures let the filename have the first
+            // line. Keep the adjacent folder visible alongside the verb.
+            if available < ui.metrics.font(Text::Body) * 19. {
+                (name.to_owned(), format!("{verb} · {parent}"), label)
+            } else {
+                (format!("{verb} {name}"), parent.to_owned(), label)
+            }
+        } else {
+            (name.to_owned(), folder.clone(), name.to_owned())
+        };
+        let hint = self
+            .nav
+            .folder
+            .as_ref()
+            .filter(|scope| scope.id == file.connected_folder_id)
+            .map_or_else(
+                || format!("{folder} · {}", file.path),
+                |scope| scope.root.join(path).display().to_string(),
+            );
+        let description = Description::new(id.clone(), Role::Button, label)
+            .properties(|node| {
+                node.set_description(format!("Open File · {folder} · {}", file.path))
+            })
+            .reveal_in(&self.chat.transcript.focus_scroll());
+        let row = row()
+            .id(id)
+            .w_full()
+            .min_w_0()
+            .px(SPACE_10)
+            .py(SPACE_7)
+            .gap(SPACE_9)
+            .rounded(RADIUS_SOFT)
+            .bg(ui.palette.card)
+            .border(BORDER)
+            .border_color(ui.palette.card_border)
+            .hover(move |style| style.bg(ui.palette.hover))
+            .tooltip(move |_, cx| crate::controls::tooltip(hint.clone(), cx))
+            .child(crate::views::file_glyph(path, false, 22.).flex_shrink_0())
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(SPACE_2)
+                    .child(
+                        ui.file_label(title, Text::Body, false)
+                            .font_weight(FontWeight::MEDIUM)
+                            .w_full(),
+                    )
+                    .child(
+                        ui.ellipsis(detail, Text::Caption)
+                            .text_color(ui.palette.muted)
+                            .w_full(),
+                    ),
+            )
+            .child(
+                ui.metrics
+                    .text(div(), Text::Compact)
+                    .flex_shrink_0()
+                    .text_color(ui.palette.link)
+                    .child("Open"),
+            );
+
+        description
+            .press(
+                row,
+                cx.listener(move |view, _, _, cx| view.open_work_file(file.clone(), cx)),
+            )
+            .inset_focus()
     }
 
     pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {

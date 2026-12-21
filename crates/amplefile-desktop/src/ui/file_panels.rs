@@ -235,7 +235,7 @@ impl ItemInfo {
     }
 
     pub fn title(ui: Ui, label: impl Into<gpui::SharedString>, preview: bool) -> Div {
-        ui.ellipsis(label, Text::Title)
+        ui.file_label(label, Text::Title, false)
             .w_full()
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .when(preview, |title| title.mt(SPACE_8).text_center())

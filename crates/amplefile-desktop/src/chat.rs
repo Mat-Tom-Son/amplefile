@@ -34,6 +34,7 @@ pub(super) enum NoticeRetry {
 pub struct ChatPanel {
     pub(super) branches: crate::child_chats::Branches,
     pub(super) drafts: chat_drafts::Drafts,
+    pub(super) reading_places: crate::transcript::ReadingPlaces,
     pub(super) worker_registry: chat_mentions::WorkerRegistry,
     pub(super) agent_state: agent::State,
     pub(super) agent_history: Option<agent::History>,
@@ -57,8 +58,7 @@ pub struct ChatPanel {
     pub models: ModelPicker,
     pub pictures: crate::chat_pictures::Pictures,
     pub form: Option<crate::interactions::AnswerForm>,
-    pub(super) interaction_drafts: std::collections::VecDeque<crate::interactions::AnswerForm>,
-    pub(super) question_drafts: std::collections::VecDeque<(String, Entity<InputState>)>,
+    pub(super) answer_drafts: crate::interactions::AnswerDrafts,
     pub questions: crate::person_questions::Questions,
     pub refs: crate::attachments::References,
     pub transcript: crate::transcript::Transcript,
@@ -150,28 +150,34 @@ impl ChatPanel {
         input
     }
 
-    /// Restore an inactive field as initial text. Editing through the toolkit
-    /// starts its caret timer even when that field is not focused or visible.
+    /// Each conversation gets its own input. set_value alone leaves the
+    /// previous composer's undo and redo stacks attached to the new Chat.
     pub(super) fn load_text(
         &mut self,
         text: String,
         window: &mut Window,
         cx: &mut Context<FileManager>,
     ) {
-        let input = self.input.read(cx);
-        let unchanged = if text.is_empty() {
-            input.text().len() == 0
-        } else {
-            input.value().as_ref() == text
-        };
-        if unchanged {
-            return;
-        }
+        let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         self.has_message = !text.trim().is_empty();
-        if input.focus_handle(cx).is_focused(window) {
-            self.input.update(cx, |s, cx| s.set_value(text, window, cx));
-        } else {
-            self.input = Self::composer(text, &self.hint, window, cx);
+        self.input = Self::composer(text, &self.hint, window, cx);
+        if focused {
+            self.input.update(cx, |input, cx| input.focus(window, cx));
+        }
+    }
+
+    fn restore_draft(
+        &mut self,
+        key: &(String, String),
+        draft: crate::attachments::Draft,
+        window: &mut Window,
+        cx: &mut Context<FileManager>,
+    ) {
+        self.refs.items = draft.items;
+        let position = self.drafts.carets.take(key, &draft.text);
+        if !draft.text.is_empty() {
+            self.load_text(draft.text, window, cx);
+            crate::chat_drafts::place_caret(&self.input, position, window, cx);
         }
     }
 
@@ -180,6 +186,7 @@ impl ChatPanel {
         Self {
             branches: Default::default(),
             drafts: Default::default(),
+            reading_places: Default::default(),
             worker_registry: Default::default(),
             agent_state: Default::default(),
             agent_history: agent.then(|| agent::History::new(window, cx)),
@@ -203,8 +210,7 @@ impl ChatPanel {
             models: ModelPicker::new(window, cx),
             pictures: Default::default(),
             form: None,
-            interaction_drafts: Default::default(),
-            question_drafts: Default::default(),
+            answer_drafts: Default::default(),
             questions: Default::default(),
             refs: Default::default(),
             transcript: crate::transcript::Transcript::new(cx.focus_handle(), cx.weak_entity()),
@@ -292,16 +298,7 @@ impl ChatPanel {
         self.copied_message = None;
         self.deferred_send = None;
         self.models.reset();
-        if let Some(form) = self.form.take().filter(|form| form.can_stash()) {
-            self.interaction_drafts.truncate(15);
-            self.interaction_drafts.push_front(form);
-        }
-        for (id, input) in self.questions.inputs.drain() {
-            if !input.read(cx).value().trim().is_empty() {
-                self.question_drafts.truncate(63);
-                self.question_drafts.push_front((id, input));
-            }
-        }
+        self.stash_answers(None, cx);
         self.questions = Default::default();
         self.refs = Default::default();
         self.mentions = Default::default();
@@ -372,7 +369,20 @@ impl FileManager {
         }
         if let Some((_, scope)) = self.chat_context() {
             let key = (scope, self.chat.id.clone());
-            let value = self.chat.input.read(cx).value().to_string();
+            if self.chat.tab == PanelTab::Chat && !self.chat.opening && !self.chat.unavailable {
+                if let Some(place) = self
+                    .chat
+                    .transcript
+                    .reading_place(&self.chat.messages, &self.chat.turns)
+                {
+                    self.chat.reading_places.insert(key.clone(), place);
+                } else {
+                    self.chat.reading_places.remove(&key);
+                }
+            }
+            let input = self.chat.input.read(cx);
+            self.chat.drafts.carets.save(&key, input);
+            let value = input.value().to_string();
             if value.is_empty() && self.chat.refs.items.is_empty() {
                 self.chat.drafts.by_chat.remove(&key);
                 if self.chat.tab != PanelTab::Chat {
@@ -414,16 +424,16 @@ impl FileManager {
             .get(&self.nav.path)
             .cloned()
             .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
+        let key = (folder.id.clone(), id.clone());
         let draft = self
             .chat
             .drafts
             .by_chat
-            .get(&(folder.id.clone(), id.clone()))
+            .get(&key)
             .cloned()
             .unwrap_or_default();
         self.chat.id = id;
-        self.chat.refs.items = draft.items;
-        self.chat.load_text(draft.text, w, cx);
+        self.chat.restore_draft(&key, draft, w, cx);
         self.refresh_draft_addressing(cx);
         self.refresh_composer_hint(w, cx);
         self.read_saved_model(false, cx);
@@ -504,17 +514,10 @@ impl FileManager {
             return;
         };
         let child = self.chat.branches.find(&folder_id, &id).cloned();
-        // Native provider children live in their owning turn and have no portable Chat log.
-        let mut id = id;
-        if let Some(mut c) = child.as_ref() {
-            while c.native.is_some() {
-                id = c.parent.clone();
-                let Some(parent) = self.chat.branches.find(&folder_id, &id) else {
-                    break;
-                };
-                c = parent;
-            }
-        }
+        let Some((log, root_chat)) = self.chat.branches.lineage(&folder_id, &id) else {
+            return;
+        };
+        let (id, root_chat) = (log.to_owned(), root_chat.to_owned());
         self.stash_draft(cx);
         self.cancel_size_walk();
         self.chat.clear_conversation(window, cx);
@@ -522,14 +525,6 @@ impl FileManager {
         if self.agent {
             let _ =
                 crate::preferences::write(&self.state.join("native-window/agent-chat.json"), &id);
-        }
-        let mut root_chat = id.clone();
-        let mut visited = std::collections::HashSet::new();
-        while let Some(c) = self.chat.branches.find(&folder_id, &root_chat) {
-            if !visited.insert(root_chat.clone()) {
-                break;
-            }
-            root_chat = c.parent.clone();
         }
         self.chat
             .drafts
@@ -551,22 +546,27 @@ impl FileManager {
             .cloned()
             .or_else(|| crate::chat_drafts::read(&self.state, &key))
             .unwrap_or_default();
-        self.chat.refs.items = value.items;
-        self.chat.load_text(value.text, window, cx);
+        self.chat.restore_draft(&key, value, window, cx);
         self.refresh_draft_addressing(cx);
         self.enter_chat(window, cx);
         self.read_saved_model(false, cx);
         if focus_chat {
-            if self.chat.child.is_some() || self.chat_archived() {
-                self.chat.transcript.focus.focus(window);
-            } else {
-                self.chat
-                    .input
-                    .update(cx, |state, cx| state.focus(window, cx));
-            }
+            self.focus_chat(window, cx);
         }
         self.observe_chat(root, folder_id, id, generation, true, cx);
         cx.notify()
+    }
+
+    // Restore focus while the submitting window is still active. The
+    // transient form can disappear as soon as its answer is sent.
+    pub(super) fn focus_chat(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.child.is_some() || self.chat_archived() {
+            self.chat.transcript.focus.focus(window);
+        } else {
+            self.chat
+                .input
+                .update(cx, |state, cx| state.focus(window, cx));
+        }
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -653,6 +653,7 @@ impl FileManager {
         // The references the person saw in Info travel with the draft into
         // its Chat. A failed first send can therefore be retried unchanged.
         if consume_draft {
+            self.chat.refs.drop_error = None;
             self.chat.refs.items = references.clone();
         }
         let key = (scope.clone(), self.chat.id.clone());

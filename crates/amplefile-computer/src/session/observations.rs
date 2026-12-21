@@ -87,13 +87,15 @@ pub(super) fn stabilize(previous: &[Node], next: &mut [Node]) {
     }
 }
 
-fn properties(node: &Node, parent: Option<&str>) -> [(&'static str, Value); 7] {
+fn properties(node: &Node, parent: Option<&str>) -> [(&'static str, Value); 9] {
     [
         ("title", json!(node.name)),
         ("description", json!(node.text)),
         ("value", json!(node.value)),
         ("capabilities", json!(node.capabilities)),
         ("focused", json!(node.focused)),
+        ("selected", json!(node.selected)),
+        ("disabled", json!(node.disabled)),
         ("parent", json!(parent)),
         ("truncated", json!(node.truncated)),
     ]
@@ -190,10 +192,36 @@ fn delta(previous: &Capture, next: &Capture) -> Delta {
     Delta { changes, full }
 }
 
-pub(super) fn wait_view(previous: &Capture, next: &Capture) -> String {
+pub(super) fn wait_result(
+    observed: &mut Value,
+    headline: &str,
+    previous: &Capture,
+    next: &Capture,
+) {
+    #[cfg(target_os = "macos")]
+    if next.image_size.is_some() {
+        // Keep the image and its coordinate basis together, including on a full refresh.
+        replace_with_diff(observed, previous, next);
+        let text = observed["content"][0]["text"].as_str().unwrap_or_default();
+        observed["content"][0]["text"] = format!("{headline}\n{text}").into();
+        return;
+    }
+    let view = wait_view(previous, next);
+    observed["content"] = json!([{"type":"text","text":format!("{headline}\n{view}")}]);
+}
+
+fn wait_view(previous: &Capture, next: &Capture) -> String {
     let delta = delta(previous, next);
     if delta.full.is_some() {
-        super::outline::folded_outline(&next.nodes).1
+        let view = super::outline::folded_outline(&next.nodes).1;
+        if cfg!(target_os = "macos") {
+            format!(
+                "Use stateId {} for subsequent actions and queries.\n{view}",
+                next.id
+            )
+        } else {
+            view
+        }
     } else {
         format!(
             "{}\nUse stateId {} for subsequent actions and queries.",
@@ -322,11 +350,91 @@ mod tests {
             epoch: 0,
             time: Instant::now(),
             nodes,
+            #[cfg(target_os = "macos")]
+            mode: crate::session::ObservationMode::Fused,
             image_size: None,
             text_search_allowed: false,
             last_element_id: 3,
             note: Default::default(),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn visual_text_keeps_frozen_click_targets_beyond_ax_budget() {
+        use crate::session::{action, note::WindowNote, ObservationMode};
+        let mut children = (1..512)
+            .map(|i| json!({"ref":format!("control-{i}"),"role":"Button"}))
+            .collect::<Vec<_>>();
+        children.push(
+            json!({"ref":"line-1","role":"RecognizedText","title":"Find 😀","pictureOnly":true,
+            "rect":{"x":10,"y":20,"w":60,"h":10}}),
+        );
+        let mut cap = capture("new", &[]);
+        cap.nodes.clear();
+        flatten(
+            &json!({"ref":"window","role":"window","children":children}),
+            None,
+            0,
+            &mut cap.nodes,
+        );
+        cap.mode = ObservationMode::SearchText;
+        cap.image_size = Some((128, 128));
+        assert!(cap.successor_mode() == ObservationMode::SearchText);
+        cap.note = WindowNote::observe(&cap.nodes, &json!({}), None);
+        let note = cap.note.render(&cap.root);
+        assert!(!note.contains("pairing"));
+        assert!(!note.contains("find"));
+        let line = cap.node("@e513").unwrap();
+        assert_eq!(crate::mac_text_page(&line.value, 0, 6)["text"], "Find ");
+        assert_eq!(crate::mac_text_page(&line.value, 6, 10)["text"], "😀");
+        assert_eq!(crate::mac_text_page(&line.value, 100, 10)["offset"], 7);
+        let search = cap
+            .search(&json!({"text":"Find","capability":"click"}), false)
+            .unwrap();
+        let text = search["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("@e513 RecognizedText"));
+        assert!(text.contains("{click,readText} center (40,25)"));
+        let click = json!({"action":"click","ref":"@e513"});
+        let steps = action::steps(&cap, &json!({"actions":[click]})).unwrap();
+        assert_eq!(steps[0]["target"], json!({"x":40.0,"y":25.0}));
+        for bad_step in [
+            json!({"action":"press","ref":"@e513"}),
+            json!({"action":"setText","ref":"@e513","text":"value"}),
+            json!({"action":"scroll","x":10,"y":10,"scrollY":0.4}),
+            json!({"action":"drag","path":[[5,5],{"x":5,"y":5},[5,5]]}),
+        ] {
+            assert!(action::steps(&cap, &json!({"actions":[click,bad_step]})).is_err());
+        }
+        for condition in [
+            json!({"ref":"@e513"}),
+            json!({"scopeRef":"@e513","text":"Find"}),
+            json!({"role":"RecognizedText","text":"Find"}),
+        ] {
+            assert!(action::condition(&cap, &condition).is_err());
+        }
+        assert_eq!(
+            action::condition(&cap, &json!({"text":"Find","timeoutMs":222})).unwrap()["timeoutMs"],
+            222
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn wait_refresh_keeps_image_coordinates_and_current_id() {
+        let before = capture("old", &[]);
+        let mut next = capture("new", &[]);
+        next.nodes[0].role = "sheet".into();
+        assert!(wait_view(&before, &next).contains("stateId new"));
+        next.image_size = Some((40, 20));
+        let mut answer = json!({"content":[{"type":"text","text":
+            "Observed window.\n\nvisualText Window image 40 × 20 pixels, stateId new.\n\nOutline (1 node, stateId new):\n@e1 sheet"},
+            {"type":"image","data":"pixels"}]});
+        wait_result(&mut answer, "Condition appeared.", &before, &next);
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("Condition appeared."));
+        assert!(text.contains("40 × 20 pixels, stateId new"));
+        assert_eq!(answer["content"][1]["data"], "pixels");
     }
 
     #[test]

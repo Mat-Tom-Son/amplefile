@@ -60,6 +60,16 @@ impl Automations {
                 current["health"] = "enabled".into();
             }
             self.exact(&current)?;
+            // Keep the declared route on the admission and its outcome, even
+            // if resolving a source or running the Worker fails.
+            match step["kind"].as_str() {
+                Some("chat") => hop["connectedFolderId"] = step["connectedFolder"].clone(),
+                Some("files") => {
+                    hop["fromConnectedFolderId"] = step["fromConnectedFolder"].clone();
+                    hop["toConnectedFolderId"] = step["toConnectedFolder"].clone();
+                }
+                _ => {}
+            }
             self.append(hop.clone())?;
             let result = self.step(ctx, step, &mut created, cancel, &mut hop);
             if let Some(active) = lock(&self.inner.state).active.get_mut(run) {
@@ -82,7 +92,16 @@ impl Automations {
             }
             self.append(hop)?;
             if let Err(error) = result {
-                failure = Some((field(step, "id")?.to_owned(), error.into()));
+                let step_id = field(step, "id")?;
+                let error = if step["kind"] == "files" {
+                    io::Error::new(
+                        error.kind(),
+                        format!("Automation step “{step_id}” failed. {error}"),
+                    )
+                } else {
+                    error.into()
+                };
+                failure = Some((step_id.to_owned(), error));
             }
         }
         failure.map_or(Ok(partial), |(_, error)| Err(error.into()))
@@ -160,8 +179,6 @@ impl Automations {
                 hop["totalBytes"] = bytes.into();
                 let mut st = lock(&self.inner.state);
                 Self::placed_direct(&mut st, &dest.root, &copied);
-                hop["fromConnectedFolderId"] = json!(source.id);
-                hop["toConnectedFolderId"] = json!(dest.id);
                 hop["copiedPaths"] = json!(copied);
             }
             _ => {
@@ -283,21 +300,38 @@ impl Automations {
                         };
                         let detail = snapshot.load()?;
                         let state = detail.record.state.as_deref();
-                        match state {
-                            Some("waiting") => {
-                                return Err(crate::EngineError::failure(
-                                    "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
-                                ));
-                            }
-                            Some("working" | "handed_off") => {
-                                std::thread::sleep(Duration::from_millis(80));
-                                continue;
-                            }
-                            _ => {}
+                        if matches!(state, Some("working" | "handed_off")) {
+                            std::thread::sleep(Duration::from_millis(80));
+                            continue;
                         }
                         let latest = detail.record.turns.iter().last().ok_or_else(|| {
                             io::Error::other("AmpleFile lost track of this request.")
                         })?;
+                        // Even a stopped or waiting turn can have changed files.
+                        // Record the History pair before returning any failure,
+                        // but only offer successful steps as handoff sources.
+                        let first = turn.file_changes;
+                        let last_task = latest
+                            .task_id
+                            .as_deref()
+                            .and_then(|task| task.parse::<Uuid>().ok())
+                            .filter(|latest| *latest != task);
+                        let last = if let Some(last_task) = last_task {
+                            self.inner.engine.get(last_task)?.file_changes
+                        } else {
+                            first.clone()
+                        };
+                        let checkpoints = first.zip(last).map(|(before, after)| {
+                            (before.before_checkpoint_id, after.after_checkpoint_id)
+                        });
+                        if worker && let Some((before, after)) = &checkpoints {
+                            hop["checkpointIds"] = json!([before, after]);
+                        }
+                        if state == Some("waiting") {
+                            return Err(crate::EngineError::failure(
+                                "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
+                            ));
+                        }
                         let outcome = match state {
                             Some("done") => "succeeded",
                             Some("partial") => "partial",
@@ -324,28 +358,11 @@ impl Automations {
                         if outcome == "partial" {
                             hop["partial"] = true.into();
                         }
-                        let first = turn.file_changes;
-                        let latest = latest
-                            .task_id
-                            .as_deref()
-                            .and_then(|task| task.parse::<Uuid>().ok())
-                            .filter(|latest| *latest != task);
-                        let last = if let Some(latest) = latest {
-                            self.inner.engine.get(latest)?.file_changes
-                        } else {
-                            first.clone()
-                        };
-                        break first.zip(last).map(|(before, after)| {
-                            (before.before_checkpoint_id, after.after_checkpoint_id)
-                        });
+                        break checkpoints;
                     }
                     std::thread::sleep(Duration::from_millis(40));
                 };
                 if let Some(folder) = folder {
-                    hop["connectedFolderId"] = json!(folder.id);
-                    if let Some((before, after)) = &checkpoints {
-                        hop["checkpointIds"] = json!([before, after]);
-                    }
                     created.insert(
                         field(s, "id")?.into(),
                         ChatCheckpoints {
@@ -411,16 +428,19 @@ impl Automations {
             r["stoppedHopTaskIds"] = json!(active.stopped_tasks);
         }
         let id = r["automationId"].as_str().unwrap_or_default().to_owned();
-        if self.append(r).is_err() {
-            // Leave the durable admission for recovery. It is no longer live.
-            lock(&self.inner.runs).records.remove(run);
-        }
-        if let Ok(row) = record_mut(&mut state.file, &id)
-            && row["atOccurrence"]["runId"] == run
-        {
-            row["atOccurrence"]["finishedAt"] = stamp(now()).into();
-            row["health"] = "completed".into();
-            let _ = self.save(&state.file);
+        match self.append(r) {
+            Ok(terminal) if terminal["occurrenceId"].is_string() => {
+                // The run and claim are durable. Startup can repair a missing
+                // completion receipt without rearming this occurrence.
+                if let Err(error) = self.finish_once(&mut state, &terminal) {
+                    eprintln!("Could not finish one-time Automation {id}: {error}");
+                }
+            }
+            Ok(_) => {}
+            Err(_) => {
+                // Leave the durable admission for recovery. It is no longer live.
+                lock(&self.inner.runs).records.remove(run);
+            }
         }
         if stop && let Some(w) = state.watch.get_mut(&id) {
             w.followup = true;

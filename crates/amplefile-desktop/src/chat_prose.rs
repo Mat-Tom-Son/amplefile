@@ -5,8 +5,8 @@ use crate::appearance::theme::Color;
 use crate::chat_file_links::{self, FileLinks};
 use amplefile_desktop::ui::tokens::*;
 use gpui::{
-    AnyElement, ClipboardItem, FontStyle, FontWeight, HighlightStyle, MouseButton, Pixels, Point,
-    SharedString, StyledText, TextLayout, div,
+    ClipboardItem, FontStyle, FontWeight, HighlightStyle, MouseButton, Pixels, Point, SharedString,
+    StyledText, TextLayout, div,
 };
 use markdown::mdast::Node;
 use std::ops::Range;
@@ -16,6 +16,22 @@ mod layout;
 use document::{Block, Document, Mark, Section, parse};
 use gpui_component::ActiveTheme;
 type Caret = (usize, usize);
+
+/// Accessibility exposes a single rectangle per link. When text wraps,
+/// target the final fragment so the center is still on the link. The
+/// rectangle between the two carets can be empty or over unrelated text.
+fn link_fragment(
+    left: Pixels,
+    start: Point<Pixels>,
+    end: Point<Pixels>,
+    line_height: Pixels,
+) -> gpui::Bounds<Pixels> {
+    let x = if end.y > start.y { left } else { start.x };
+    gpui::Bounds::from_corners(
+        gpui::point(x.min(end.x), end.y),
+        gpui::point(x.max(end.x).max(x.min(end.x) + BORDER), end.y + line_height),
+    )
+}
 
 pub struct Prose {
     links: Option<Entity<FileLinks>>,
@@ -32,6 +48,10 @@ pub struct Prose {
     layouts: Vec<TextLayout>,
 }
 impl Prose {
+    pub(super) fn waiting_for_layout(&self) -> bool {
+        self.parsing && self.document.blocks.is_empty()
+    }
+
     fn show(&mut self, document: Document, cx: &mut Context<Self>) {
         if let Some(links) = &self.links {
             let mut seen = std::collections::HashSet::new();
@@ -229,7 +249,11 @@ impl Prose {
             let range = self.selected(i, block.text.len());
             if !range.is_empty() {
                 if !text.is_empty() {
-                    text.push(if block.follows_cell { '\t' } else { '\n' });
+                    text.push(if block.column.is_some_and(|column| column > 0) {
+                        '\t'
+                    } else {
+                        '\n'
+                    });
                 }
                 text.push_str(&block.text[range]);
             }
@@ -244,7 +268,7 @@ pub fn message(
     links: Option<Entity<FileLinks>>,
     w: &mut Window,
     cx: &mut App,
-) -> AnyElement {
+) -> Entity<Prose> {
     // Code syntax colors are resolved during parsing, alongside the text runs.
     let appearance = crate::appearance::revision();
     let key = if let Some(links) = &links {
@@ -277,7 +301,7 @@ pub fn message(
             cx.notify();
         });
     }
-    view.into_any_element()
+    view
 }
 impl Render for Prose {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -369,6 +393,7 @@ impl Render for Prose {
             }));
         self.layouts.clear();
         let mut spans = Vec::with_capacity(blocks.len());
+        let mut metrics = layout::Measures::new(&self.document, w);
         for (i, b) in blocks.iter().enumerate() {
             let selected = if self.focus.is_focused(w) {
                 self.selected(i, b.text.len())
@@ -430,6 +455,9 @@ impl Render for Prose {
                     }
                 }
             }
+            if b.column.is_some() {
+                metrics.measure_cell(i, &b.text, &runs, w);
+            }
             let text = StyledText::new(b.text.clone()).with_runs(runs);
             self.layouts.push(text.layout().clone());
             spans.push(text);
@@ -437,10 +465,13 @@ impl Render for Prose {
         let mut links = Vec::new();
         for (i, block) in blocks.iter().enumerate() {
             for (j, (range, mark)) in block.spans.iter().enumerate() {
-                let Some(target) = self.file_target(mark, cx) else {
+                let (role, name) = if mark.link.is_some() {
+                    (accesskit::Role::Link, block.text[range.clone()].to_owned())
+                } else if let Some(target) = self.file_target(mark, cx) {
+                    (accesskit::Role::Button, places::folder_name(target))
+                } else {
                     continue;
                 };
-                let name = places::folder_name(target);
                 let range = range.clone();
                 let layout = self.layouts[i].clone();
                 let id = crate::accessibility::id((i, j)).0;
@@ -448,30 +479,31 @@ impl Render for Prose {
                     cx.listener(move |prose, _, w, cx| prose.open_mark(i, j, w, cx)),
                 );
                 links.push(
-                    crate::semantics::Description::new(
-                        ("reply-file", id),
-                        accesskit::Role::Button,
-                        name,
-                    )
-                    .geometry(move || {
-                        let start = layout.position_for_index(range.start)?;
-                        let end = layout.position_for_index(range.end)?;
-                        Some(gpui::Bounds::from_corners(
-                            start,
-                            gpui::point(
-                                end.x.max(start.x + BORDER),
-                                end.y + gpui::Pixels::from(style::reading_leading()),
-                            ),
-                        ))
-                    })
-                    .click(click)
-                    .wrap(div().absolute().size_0()),
+                    crate::semantics::Description::new(("reply-link", id), role, name)
+                        .properties(|node| {
+                            if let Some(link) = &mark.link {
+                                node.set_description(link.clone());
+                            }
+                        })
+                        .geometry(move || {
+                            let start = layout.position_for_index(range.start)?;
+                            let end = layout.position_for_index(range.end)?;
+                            Some(link_fragment(
+                                layout.bounds().left(),
+                                start,
+                                end,
+                                layout.line_height(),
+                            ))
+                        })
+                        .click(click)
+                        .wrap(div().absolute().size_0()),
                 );
             }
         }
         root.child(layout::flow(
             &self.document.sections,
             blocks,
+            &metrics,
             &mut spans.into_iter(),
             width,
             &mut |index| {
@@ -482,6 +514,10 @@ impl Render for Prose {
                     .h(TOOL_HEIGHT)
                     .px(SPACE_7)
                     .cursor_default()
+                    .accessible_as(
+                        accesskit::Role::Button,
+                        if copied { "Copied Code" } else { "Copy Code" },
+                    )
                     .tooltip(if copied { "Copied Code" } else { "Copy Code" })
                     .child(
                         gpui::svg()
@@ -516,6 +552,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn accessibility_can_click_the_final_line_of_a_wrapped_link() {
+        use gpui::{Pixels, point};
+        let at = |x: f32, y: f32| point(Pixels::from(x), Pixels::from(y));
+        let link = link_fragment(
+            Pixels::from(10.),
+            at(190., 20.),
+            at(56., 42.),
+            Pixels::from(22.),
+        );
+        assert_eq!(link.origin, at(10., 42.));
+        assert_eq!(link.bottom_right(), at(56., 64.));
+        let inline = link_fragment(
+            Pixels::from(10.),
+            at(40., 18.),
+            at(85., 18.),
+            Pixels::from(21.),
+        );
+        assert_eq!(inline.origin, at(40., 18.));
+        assert_eq!(inline.bottom_right(), at(85., 39.));
+    }
+
+    #[test]
     fn nested_lists_keep_markers_and_whole_utf8_spans() {
         let body = parse(
             "Intro\n\n3. **Résumé** and `notes.md`\n   - [Guide](https://example.org/)\n\nEnd",
@@ -524,7 +582,7 @@ mod tests {
         .blocks;
         assert_eq!(body.len(), 4);
         assert_eq!(body[1].marker.as_deref(), Some("3."));
-        assert_eq!(body[2].depth, 2);
+        assert_ne!(body[2].list, body[1].list);
         assert_eq!(body[2].marker.as_deref(), Some("◦"));
         let (range, mark) = &body[1].spans[0];
         assert_eq!(&body[1].text[range.clone()], "Résumé");

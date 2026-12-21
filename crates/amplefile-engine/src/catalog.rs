@@ -57,6 +57,64 @@ fn model(id: &str, name: Option<&str>) -> ModelInfo {
         reasoning: None,
     }
 }
+
+// Electron saved some Claude choices without the CLI's date suffix. Only
+// accept a short name if it identifies exactly one advertised version.
+fn claude_aliases(models: &mut [ModelInfo]) {
+    let mut versions = std::collections::HashMap::<String, Vec<usize>>::new();
+    for (index, model) in models.iter().enumerate() {
+        if let Some((base, date)) = model.id.rsplit_once('-')
+            && base.starts_with("claude-")
+            && date.len() == 8
+            && date.bytes().all(|b| b.is_ascii_digit())
+        {
+            versions.entry(base.into()).or_default().push(index);
+        }
+    }
+    for (base, versions) in versions {
+        if let [index] = versions.as_slice()
+            && !models
+                .iter()
+                .any(|m| m.id == base || m.aliases.contains(&base))
+        {
+            models[*index].aliases.push(base);
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn only_unique_dated_claude_models_get_a_short_name() {
+    let mut catalog = [
+        "claude-haiku-4-5-20251001",
+        "claude-a-20260101",
+        "claude-a-20260102",
+        "claude-b-20260101",
+        "claude-b",
+        "claude-sonnet-4-6",
+    ]
+    .map(|name| model(name, None));
+    claude_aliases(&mut catalog);
+    assert_eq!(catalog[0].aliases, ["claude-haiku-4-5"]);
+    assert!(catalog[1..].iter().all(|model| model.aliases.is_empty()));
+    let choices: crate::ModelChoices = serde_json::from_value(json!({
+        "version":1, "default":{"id":"claudeAgent","model":"claude-haiku-4-5"},
+        "scopes":{}, "chats":{}, "reasoning":{}
+    }))
+    .unwrap();
+    let models = HarnessModels {
+        status: HarnessStatus {
+            harness: Harness::ClaudeCode,
+            readiness: HarnessReadiness::Connected,
+            detail: None,
+        },
+        models: catalog.into_iter().rev().collect(),
+    };
+    assert_eq!(
+        choices.resolve(None, None, &[models]).unwrap().model,
+        "claude-haiku-4-5-20251001"
+    );
+}
+
 fn strings(value: &Value) -> Vec<String> {
     value
         .as_array()
@@ -324,6 +382,7 @@ fn discover(
                     );
                     models.push(entry);
                 }
+                claude_aliases(&mut models);
                 break;
             }
         }
@@ -356,6 +415,19 @@ fn discover(
                     entry.reasoning = pi_reasoning(m, &active);
                     entry.context_window = m["contextWindow"].as_u64().filter(|n| *n > 0);
                     models.push(entry);
+                }
+                // The default is a moving selection owned by Pi. Only offer
+                // it when its active model also appears in this account's list.
+                if let (Some(provider), Some(id)) = (
+                    active["model"]["provider"].as_str(),
+                    active["model"]["id"].as_str(),
+                ) {
+                    let selected = format!("{provider}/{id}");
+                    if let Some(mut default) = models.iter().find(|m| m.id == selected).cloned() {
+                        default.id = "default".into();
+                        default.name = "Pi default".into();
+                        models.push(default);
+                    }
                 }
                 break;
             }

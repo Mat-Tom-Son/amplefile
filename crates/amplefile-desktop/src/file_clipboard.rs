@@ -227,89 +227,9 @@ mod platform {
             .is_some_and(|cut| cut.paths.contains(path))
     }
 }
-#[cfg(not(target_os = "linux"))]
-mod platform {
-    use super::*;
-    use gpui::ClipboardItem;
-    use url::Url;
-    impl Global for Selection {}
-    pub fn install(_: &Window, _: &mut App) {}
-    pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
-        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
-        cx.write_to_clipboard(ClipboardItem::new_image(&image));
-        if has_cut(cx) {
-            cx.remove_global::<Selection>();
-            cx.refresh_windows();
-        }
-        Ok(())
-    }
-    pub fn write(paths: Vec<PathBuf>, cut: bool, cx: &mut App) -> io::Result<()> {
-        let uris = paths
-            .iter()
-            .filter_map(|p| Url::from_file_path(p).ok())
-            .map(String::from)
-            .collect::<Vec<_>>();
-        let token = Uuid::new_v4().to_string();
-        cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(
-            uris.join("\r\n"),
-            token.clone(),
-        ));
-        cx.set_global(Selection {
-            paths,
-            cut,
-            token: Some(token),
-        });
-        cx.refresh_windows();
-        Ok(())
-    }
-    pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
-        let clip = cx.read_from_clipboard();
-        if let Some(saved) = cx.try_global::<Selection>()
-            && clip.as_ref().and_then(|c| c.metadata()) == saved.token.as_ref()
-        {
-            return Task::ready(Ok(saved.clone()));
-        }
-        let paths = clip
-            .and_then(|c| c.text())
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|s| Url::parse(s).ok()?.to_file_path().ok())
-            .collect();
-        Task::ready(Ok(Selection {
-            paths,
-            cut: false,
-            token: None,
-        }))
-    }
-    pub fn consumed(selection: &Selection, cx: &mut App) -> io::Result<()> {
-        if selection.cut
-            && let Some(token) = selection.token.as_deref()
-        {
-            cancel(Some(token), cx)?;
-        }
-        Ok(())
-    }
-    pub fn cancel(token: Option<&str>, cx: &mut App) -> io::Result<()> {
-        if let Some(saved) = cx.try_global::<Selection>().filter(|s| s.cut).cloned()
-            && token.is_none_or(|k| saved.token.as_deref() == Some(k))
-            && cx.read_from_clipboard().and_then(|c| c.metadata().cloned()) == saved.token
-        {
-            write(saved.paths, false, cx)?;
-        }
-        Ok(())
-    }
-
-    pub fn has_cut(cx: &App) -> bool {
-        cx.try_global::<Selection>()
-            .is_some_and(|selection| selection.cut)
-    }
-
-    pub fn is_cut(path: &Path, cx: &App) -> bool {
-        cx.try_global::<Selection>().is_some_and(|selection| {
-            selection.cut && selection.paths.iter().any(|saved| saved == path)
-        })
-    }
-}
+#[cfg(target_os = "macos")]
+#[path = "file_clipboard_mac.rs"]
+mod platform;
 pub use platform::{cancel, consumed, has_cut, install, is_cut, read, write, write_png};
 impl Selection {
     pub fn still_matches(&self, reviewed: &Self) -> bool {

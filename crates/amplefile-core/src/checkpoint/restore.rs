@@ -101,6 +101,10 @@ pub(super) fn deletion_metadata_is_plain(
     {
         return Ok(false);
     }
+    #[cfg(target_os = "macos")]
+    if fs::fstat(item)?.st_flags != 0 || crate::portable::has_mac_acl(item)? {
+        return Ok(false);
+    }
     let attributes = match item.list_xattr() {
         Ok(attributes) => attributes,
         Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(true),
@@ -842,7 +846,9 @@ fn validate_restore_paths<'a>(
             .ok_or_else(|| invalid("Invalid checkpoint move."))?;
         check_ownership(scope, from, true)?;
         check_ownership(scope, to, true)?;
-        if file_kind(scope, Path::new(to))?.is_some() {
+        if file_kind(scope, Path::new(to))?.is_some()
+            && !entries::spelling_change(scope, Path::new(from), Path::new(to))?
+        {
             return Err(crate::CoreError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 "The undo destination already exists.",

@@ -105,6 +105,7 @@ pub(crate) struct Settings {
     sharing_action: Option<ComputerControlAction>,
     automation_selected: Option<String>,
     automation_list_focus: FocusHandle,
+    automation_list_scroll: gpui::ScrollHandle,
     automation_folder: Option<String>,
     automation_stopping: Option<bool>,
     automation_change: Option<AutomationChange>,
@@ -401,6 +402,9 @@ impl Settings {
                             data["error"] = error;
                         }
                         this.data = data;
+                        if page == Page::Automations {
+                            this.reveal_selected_automation();
+                        }
                         this.catalog = catalog;
                         this.model_rows = model_rows;
                         if page == Page::Search {
@@ -559,11 +563,13 @@ impl Render for Settings {
         {
             self.reload_presets();
         }
-        let width = w.viewport_size().width;
-        let narrow = SettingsPane::is_narrow(width);
-        let content_width = SettingsPane::content_width(width);
+        let ui = crate::appearance::ui();
+        let SettingsPane {
+            compact,
+            content_width,
+        } = SettingsPane::layout(w.viewport_size(), ui.metrics, Page::ALL.len());
         self.update_navigation_layout(w, cx);
-        let nav = self.navigation(narrow, cx);
+        let nav = self.navigation(compact, cx);
         let inner = if self.read_failed && self.data.is_null() && !self.page.inline_read_error() {
             div()
         } else {
@@ -571,7 +577,7 @@ impl Render for Settings {
                 Page::Models => self.model(f32::from(content_width), cx),
                 Page::Providers => self.providers(cx),
                 Page::ComputerControl => self.computer(cx),
-                Page::Appearance => self.appearance(cx),
+                Page::Appearance => self.appearance(content_width, cx),
                 Page::Search => search_page::render(self, cx),
                 Page::CommandLine => self.command_line(cx),
                 Page::Automations => self.automations(content_width, cx),
@@ -589,8 +595,8 @@ impl Render for Settings {
                     .opacity(progress)
             })
             .into_any_element();
-        let content = self.content(narrow, inner, cx);
-        SettingsPane::frame(crate::appearance::ui(), narrow, rgb(Color::Panel))
+        let content = self.content(compact, inner, cx);
+        SettingsPane::frame(ui, compact, rgb(Color::Panel))
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, w, cx| {
@@ -600,7 +606,8 @@ impl Render for Settings {
                 }
                 if event.keystroke.key == "escape" {
                     if s.model_row.take().is_some() {
-                        s.focus.focus(w);
+                        s.navigation.keyboard_focus = true;
+                        s.focus_page_tab(s.page, w);
                         cx.notify();
                     } else {
                         crate::dialog::close(w, cx);
@@ -697,6 +704,10 @@ fn with_file_window(
                 .unwrap_or(false);
             if opened && let Some(origin) = active.filter(|origin| *origin != window) {
                 crate::agent::dismiss(origin, cx);
+                // The menu-bar panel can accept typing without activating
+                // the app. A setup dialog belongs to a regular file window.
+                #[cfg(target_os = "macos")]
+                cx.activate(true);
             }
         }
     });
@@ -744,6 +755,7 @@ fn open_in(
             sharing_action: None,
             automation_selected: None,
             automation_list_focus: cx.focus_handle(),
+            automation_list_scroll: gpui::ScrollHandle::new(),
             automation_folder: None,
             automation_stopping: None,
             automation_change: None,

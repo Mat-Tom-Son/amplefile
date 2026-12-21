@@ -159,17 +159,11 @@ impl RenderOnce for MotionPopover {
                 origin: point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
                 size: window.viewport_size(),
             });
-        let (anchor, above, bounds, transform, opacity, capture, exit, trigger) =
-            motion.update(cx, |s, _| {
+        let (anchor, available, bounds, transform, opacity, capture, exit, trigger) = motion
+            .update(cx, |s, _| {
                 let bounds = s.trigger.get();
-                let above = self.panel.is_some()
-                    && bounds.top() - limits.top() >= limits.bottom() - bounds.bottom();
-                let anchor = match (self.right, above) {
-                    (false, false) => Corner::TopLeft,
-                    (true, false) => Corner::TopRight,
-                    (false, true) => Corner::BottomLeft,
-                    (true, true) => Corner::BottomRight,
-                };
+                let (anchor, available) = PopoverSurface::placement(limits, bounds, self.right);
+                let above = matches!(anchor, Corner::BottomLeft | Corner::BottomRight);
                 let origin = point(f32::from(self.right), f32::from(above));
                 let (transform, opacity) = if self.open {
                     if s.entrance.is_none() {
@@ -201,7 +195,7 @@ impl RenderOnce for MotionPopover {
                 }
                 (
                     anchor,
-                    above,
+                    available,
                     bounds,
                     transform,
                     opacity,
@@ -210,11 +204,7 @@ impl RenderOnce for MotionPopover {
                     s.trigger.clone(),
                 )
             });
-        let available = if above {
-            bounds.top() - limits.top()
-        } else {
-            limits.bottom() - bounds.bottom()
-        };
+        let above = matches!(anchor, Corner::BottomLeft | Corner::BottomRight);
         let gap = self.gap;
         let change = self.change;
         let open = self.open;
@@ -223,13 +213,12 @@ impl RenderOnce for MotionPopover {
             .open(self.open)
             .appearance(false)
             .map(|popover| {
-                // Bottom anchoring places the panel beside the trigger's
-                // upper edge. Top anchoring needs the trigger height before
-                // adding the gap to its lower edge.
+                // The kit already anchors to the opposite trigger edge.
+                // Only the visual gap is missing in either direction.
                 if above {
                     popover.bottom(gap)
                 } else {
-                    popover.top(bounds.size.height + gap)
+                    popover.top(gap)
                 }
             })
             .on_open_change(move |open, w, cx| change(open, w, cx))
@@ -249,7 +238,7 @@ impl RenderOnce for MotionPopover {
                         appearance::composer_menu_surface(),
                     )
                 } else {
-                    PopoverSurface::frame(div(), appearance::ui(), max_height)
+                    PopoverSurface::frame(div().flex().flex_col(), appearance::ui(), max_height)
                         .id("motion-popover-surface")
                         .overflow_y_scroll()
                 };
@@ -263,8 +252,18 @@ impl RenderOnce for MotionPopover {
                     None => surface.into_any_element(),
                 })
             });
+        // The outer trigger participates in the footer's flex row. Let
+        // a long model name shrink here, before laying out its text.
         div()
             .relative()
+            .when(
+                matches!(self.composer_menu, Some(ComposerMenu::Models { .. })),
+                |trigger| trigger.min_w_0().max_w_full(),
+            )
+            .when(
+                matches!(self.composer_menu, Some(ComposerMenu::Context)),
+                |trigger| trigger.flex_none(),
+            )
             .child(popover)
             .child(
                 canvas(

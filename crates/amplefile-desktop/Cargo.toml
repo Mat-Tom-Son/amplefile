@@ -50,5 +50,12 @@ nix = { version = "0.29", features = ["user"] }
 zbus = { version = "5", features = ["blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Keep local development builds usable without Xcode's optional offline Metal compiler.
+gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSGraphics", "NSScreen", "NSStatusBarButton", "NSStatusItem", "NSResponder", "NSPasteboard", "NSPasteboardItem", "NSOpenPanel", "NSPanel", "NSSavePanel", "NSWindow", "block2", "objc2-uniform-type-identifiers"] }
+objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["UTCoreTypes"] }
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSValue", "NSString"] }
 accesskit_macos = "0.27.2"
 tray-icon = {version="=0.28.0",default-features=false}

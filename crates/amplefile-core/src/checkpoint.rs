@@ -195,7 +195,6 @@ pub(crate) mod restore_recovery;
 
 pub(crate) mod recovery;
 
-#[cfg(target_os = "linux")]
 pub(crate) mod entries;
 #[cfg(target_os = "linux")]
 pub(crate) mod image_publication;

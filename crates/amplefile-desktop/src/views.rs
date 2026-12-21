@@ -725,7 +725,20 @@ impl FileManager {
                 .is_some();
             view = view
                 .when(!self.agent, |view| {
-                    view.child(
+                    view.capture_key_down(cx.listener(|v, event: &gpui::KeyDownEvent, w, cx| {
+                        if event.keystroke.key == "escape"
+                            && !event.keystroke.modifiers.modified()
+                            && !v
+                                .chat
+                                .form
+                                .as_ref()
+                                .is_some_and(|form| form.composing(w, cx))
+                        {
+                            v.chat_back(w, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(
                         row()
                             .h(tokens::TAB_BAR_HEIGHT)
                             .px(tokens::SPACE_8)
@@ -746,8 +759,16 @@ impl FileManager {
                                 )
                                 .wrap(
                                     div()
+                                        .id("worker-child-heading")
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child(child.title.clone()),
+                                        .whitespace_normal()
+                                        .line_clamp(2)
+                                        .text_ellipsis()
+                                        .child(child.title.clone())
+                                        .tooltip({
+                                            let title = child.title.clone();
+                                            move |_, cx| crate::controls::tooltip(title.clone(), cx)
+                                        }),
                                 ),
                             )
                         })
@@ -760,8 +781,41 @@ impl FileManager {
                     .iter()
                     .find(|t| t.request.id == *task)
                     .and_then(|t| t.native_children.iter().find(|n| n.id == *key));
+                let scroll = window
+                    .use_keyed_state(
+                        SharedString::from(format!("native-steps-{}", child.chat)),
+                        cx,
+                        |_, _| gpui::ScrollHandle::new(),
+                    )
+                    .read(cx)
+                    .clone();
+                let focus = self.chat.transcript.focus.clone();
+                let page = scroll.clone();
+                let keyboard = focus.clone();
                 let mut steps = column()
                     .id("native-child-steps")
+                    .track_focus(&focus)
+                    .on_key_down(move |event, w, cx| {
+                        if !keyboard.is_focused(w) || event.keystroke.modifiers.modified() {
+                            return;
+                        }
+                        let max = page.max_offset().height;
+                        let offset = page.offset();
+                        let amount = page.bounds().size.height * 0.8;
+                        let y = match event.keystroke.key.as_str() {
+                            "pageup" => offset.y + amount,
+                            "pagedown" => offset.y - amount,
+                            "home" => Pixels::ZERO,
+                            "end" => -max,
+                            "up" => offset.y + tokens::SPACE_24,
+                            "down" => offset.y - tokens::SPACE_24,
+                            _ => return,
+                        };
+                        page.set_offset(gpui::point(offset.x, y.clamp(-max, Pixels::ZERO)));
+                        cx.stop_propagation();
+                        w.refresh();
+                    })
+                    .track_scroll(&scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -789,10 +843,38 @@ impl FileManager {
                         "No steps recorded yet."
                     }));
                 }
-                steps = steps
-                    .children(child_chats)
-                    .children(self.interaction_form(window, cx));
-                view = view.child(steps);
+                steps = steps.children(child_chats);
+                let mut footer = None;
+                if let Some(question) = self.interaction_form(
+                    crate::semantics::FocusScroll::Pane(scroll.clone()),
+                    window,
+                    cx,
+                ) {
+                    steps = steps.child(question.body);
+                    footer = question.footer;
+                }
+                let steps = Description::new("child-steps", Role::Group, child.title.clone())
+                    .focused_with(focus)
+                    .wrap(steps);
+                view = view.child(column().relative().flex_1().min_h_0().child(steps).child(
+                    crate::controls::scrollbar(
+                        "child-steps-scroll",
+                        &scroll,
+                        self.chat.transcript.focus.clone(),
+                    ),
+                ));
+                if let Some(button) = footer {
+                    return view.child(
+                        row()
+                            .flex_shrink_0()
+                            .justify_end()
+                            .border_t(tokens::BORDER)
+                            .border_color(rgb(LINE))
+                            .px(tokens::SPACE_12)
+                            .py(tokens::SPACE_9)
+                            .child(button),
+                    );
+                }
             } else {
                 view = view.child(self.transcript(window, cx));
             }
@@ -844,12 +926,17 @@ impl FileManager {
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
                 let dismissible = self.reference_summary().0 == 0;
                 let prompts = self.suggested_requests(cx);
-                let mut suggestions = Chip::stack(ui, self.chat.refs.items.is_empty());
+                let reserve = dismissible
+                    && window.viewport_size().height >= tokens::SUGGESTION_RESERVE_MIN_HEIGHT;
+                let show_suggestions = !prompts.is_empty();
+                let mut suggestions = Chip::stack(ui, reserve);
                 for (i, label) in prompts.into_iter().enumerate() {
                     let prompt = label.clone();
                     let dismiss_label = label.clone();
                     let chip_group = SharedString::from(format!("suggestion-chip-{i}"));
+                    let tooltip = SharedString::from(label.clone());
                     let chip = Chip::render(ui, ("suggestion", i), label.clone(), false)
+                        .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx))
                         .group(chip_group.clone())
                         .when(dismissible, |chip| {
                             chip.pr(tokens::SPACE_6).child(
@@ -891,7 +978,9 @@ impl FileManager {
                         i,
                     ));
                 }
-                footer = footer.child(suggestions);
+                if show_suggestions {
+                    footer = footer.child(suggestions);
+                }
             }
             footer = self.composer(footer, window, cx);
             view = view.child(footer)

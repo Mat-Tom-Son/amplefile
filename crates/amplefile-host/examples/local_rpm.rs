@@ -1,11 +1,20 @@
 //! Build a local Fedora RPM from a verified native bundle.
+#[cfg(not(target_os = "linux"))]
+fn main() -> Result<(), &'static str> {
+    Err("Build the Fedora RPM on Linux.")
+}
+
+#[cfg(target_os = "linux")]
 #[path = "package/linux.rs"]
 mod linux;
+#[cfg(target_os = "linux")]
 use amplefile_core::identity::{
     CLI_COMMAND, CLI_PATH, DESKTOP_ENTRY, DESKTOP_ICON, DESKTOP_PATH, DEVELOPMENT_PACKAGE,
     INSTALL_PREFIX, PACKAGE, PICKER_BUS, PROFILE, RPM_KEY_PATH, RPM_REPO_PATH, VERSION,
 };
+#[cfg(target_os = "linux")]
 use linux::{Bundle, Result, checked, put};
+#[cfg(target_os = "linux")]
 use std::{
     env, fs, io,
     os::unix::fs::symlink,
@@ -13,6 +22,7 @@ use std::{
     process::Command,
 };
 
+#[cfg(target_os = "linux")]
 fn stage_release_directory(payload: &Path) -> Result<()> {
     let app = payload.join(INSTALL_PREFIX.trim_start_matches('/'));
     let release = amplefile_core::rpm_installation::bundle().ok_or("Missing Linux release tag.")?;
@@ -37,6 +47,7 @@ fn stage_release_directory(payload: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn main() -> Result<()> {
     let argv = env::args_os()
         .skip(1)

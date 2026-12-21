@@ -8,6 +8,9 @@ use std::{
     path::Path,
 };
 use tempfile::tempdir;
+#[path = "support/recovery_metadata.rs"]
+mod recovery_metadata;
+use recovery_metadata::needs_original;
 
 #[test]
 fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> io::Result<()> {
@@ -19,10 +22,20 @@ fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> 
     let path = Path::new("notes.txt");
     fs::write(root.join(path), b"recover me")?;
     fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o644))?;
+    let preserve = needs_original(&root.join(path))?;
+    let inode = fs::metadata(root.join(path))?.ino();
     let deleted = delete_entry(&state, &folder, path, "unit")?;
     assert!(deleted.deleted);
-    assert_eq!(deleted.recovery["kind"], "history");
     assert!(!root.join(path).exists());
+    if preserve {
+        assert_eq!(deleted.recovery["kind"], "recently-deleted");
+        restore_recently_deleted(&state, deleted.recovery["entryId"].as_str().unwrap())?;
+        assert_eq!(fs::metadata(root.join(path))?.ino(), inode);
+        assert_eq!(fs::read(root.join(path))?, b"recover me");
+        assert!(list_recently_deleted(&state)?.entries.is_empty());
+        return Ok(());
+    }
+    assert_eq!(deleted.recovery["kind"], "history");
     fs::write(root.join(path), "arrived later")?;
     fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o644))?;
     let restored = restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
@@ -35,6 +48,39 @@ fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> 
             .any(|cp| cp.checkpoint_id == restored.safety_checkpoint_id)
     );
     assert!(list_recently_deleted(&state)?.entries.is_empty());
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_deletion_restores_flagged_files_and_access_policies_whole() -> io::Result<()> {
+    use std::process::Command;
+
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("work");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for (name, tool, args) in [
+        ("hidden", "/usr/bin/chflags", &["hidden"][..]),
+        ("policy", "/bin/chmod", &["+a", "everyone allow read"][..]),
+    ] {
+        let file = root.join(name);
+        fs::write(&file, name)?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+        assert!(Command::new(tool).args(args).arg(&file).status()?.success());
+        let inspect = || Command::new("/bin/ls").arg("-leO").arg(&file).output();
+        let before = inspect()?;
+        assert!(before.status.success());
+        let inode = fs::metadata(&file)?.ino();
+        let result = delete_entry(&state, &folder, Path::new(name), "mac-metadata")?;
+        assert!(!file.exists());
+        assert_eq!(result.recovery["kind"], "recently-deleted");
+        restore_recently_deleted(&state, result.recovery["entryId"].as_str().unwrap())?;
+        assert_eq!(fs::metadata(&file)?.ino(), inode);
+        assert_eq!(fs::read_to_string(&file)?, name);
+        assert_eq!(inspect()?.stdout, before.stdout);
+    }
     Ok(())
 }
 
@@ -88,11 +134,16 @@ fn deletion_preserves_modes_links_and_attributes_through_recovery() -> io::Resul
     fs::create_dir_all(&restricted)?;
     fs::set_permissions(&restricted, fs::Permissions::from_mode(0o700))?;
     fs::write(restricted.join("notes.txt"), "private by ancestry")?;
+    let excluded = if needs_original(&tree)? {
+        "ordinary"
+    } else {
+        "ordinary/private"
+    };
     let deleted = delete_entry(&state, &folder, Path::new("ordinary"), "test-delete")?;
     assert_eq!(
         deleted.recovery["uncovered"],
         serde_json::json!([
-            {"path":"ordinary/private","reason":"excluded"}
+            {"path":excluded,"reason":"excluded"}
         ])
     );
     assert!(
@@ -119,15 +170,21 @@ fn deleting_an_ordinary_tree_restores_its_files_and_empty_folders_from_history()
     fs::write(tree.join("readme.txt"), b"Read this first")?;
     let folder = Registry::connect(&state, &root)?;
 
+    let preserve = needs_original(&tree)?;
     let deleted = delete_entry(&state, &folder, Path::new("collection"), "test-delete")?;
     assert!(deleted.deleted);
-    assert_eq!(deleted.recovery["kind"], "history");
     assert!(!tree.exists());
+    if preserve {
+        assert_eq!(deleted.recovery["kind"], "recently-deleted");
+        restore_recently_deleted(&state, deleted.recovery["entryId"].as_str().unwrap())?;
+    } else {
+        assert_eq!(deleted.recovery["kind"], "history");
+        amplefile_core::restore_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
+        assert_eq!(fs::metadata(tree.join("readme.txt"))?.mode() & 0o077, 0);
+    }
     assert!(list_recently_deleted(&state)?.entries.is_empty());
-    amplefile_core::restore_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
     assert_eq!(fs::read(tree.join("notes/index.txt"))?, b"Index");
     assert_eq!(fs::read(tree.join("readme.txt"))?, b"Read this first");
-    assert_eq!(fs::metadata(tree.join("readme.txt"))?.mode() & 0o077, 0);
     assert!(tree.join("notes/empty").is_dir());
     Ok(())
 }
@@ -184,13 +241,18 @@ fn a_partial_checkpoint_names_the_actual_uncovered_paths() -> io::Result<()> {
     fs::write(selected.join("notes.txt"), b"captured notes")?;
     fs::File::create(selected.join("raw.dat"))?.set_len(128 * 1024 * 1024)?;
     symlink("notes.txt", selected.join("latest"))?;
+    let preserve = needs_original(&selected)?;
     let row = delete_entry(&state, &folder, Path::new("collection"), "uncovered-files")?;
     assert!(!selected.exists());
     assert_eq!(row.recovery["kind"], "recently-deleted");
-    let uncovered = serde_json::json!([
-        {"path":"collection/latest","reason":"symbolic_link"},
-        {"path":"collection/raw.dat","reason":"too_large"}
-    ]);
+    let uncovered = if preserve {
+        serde_json::json!([{"path":"collection","reason":"excluded"}])
+    } else {
+        serde_json::json!([
+            {"path":"collection/latest","reason":"symbolic_link"},
+            {"path":"collection/raw.dat","reason":"too_large"}
+        ])
+    };
     assert_eq!(row.recovery["uncovered"], uncovered);
     let id = row.recovery["entryId"].as_str().unwrap();
     let deleted = list_recently_deleted(&state)?;
@@ -540,6 +602,21 @@ fn generated_title_yields_to_manual_rename_and_cannot_resurrect_deleted_chat() -
     };
     let attempt = title("attempted", "New Chat");
     let generated = title("generated", "Orchid Care");
+    amplefile_core::append_agent_chat_message(&state, chat, &user)?;
+    let agent_title = |message: &ChatMessage| {
+        amplefile_core::append_automatic_agent_title(&state, chat, &user.id, message)
+    };
+    assert!(agent_title(&attempt)?);
+    assert!(!agent_title(&attempt)?);
+    amplefile_core::append_agent_chat_message(&state, chat, &title("manual", "My Notes"))?;
+    assert!(!agent_title(&generated)?);
+    assert_eq!(
+        chat_summary(&state.join("management"), chat)?.title,
+        "My Notes"
+    );
+    amplefile_core::delete_agent_chat(&state, chat, &uuid::Uuid::new_v4().to_string())?;
+    assert!(agent_title(&generated).is_err());
+    assert!(read_chat(&state.join("management"), chat).is_err());
     assert!(append_automatic_title(
         &root, &folder.id, chat, &user.id, &attempt
     )?);

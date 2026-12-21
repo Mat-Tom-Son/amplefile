@@ -22,12 +22,16 @@ pub(super) struct Node {
     pub capabilities: Vec<String>,
     actions: Vec<String>,
     offscreen: bool,
-    picture_only: bool,
+    pub(super) picture_only: bool,
     pub(super) value_readable: bool,
+    #[cfg(target_os = "macos")]
+    show_panel_value: bool,
     pub(super) depth: usize,
     pub(super) parent: Option<usize>,
     pub(super) end: usize,
     pub(super) focused: bool,
+    pub(super) selected: bool,
+    pub(super) disabled: bool,
     pub(super) truncated: bool,
     pub(super) scroll_extent: Option<(u64, u64)>,
     pub(super) text_input: bool,
@@ -42,6 +46,8 @@ pub(super) struct Capture {
     pub epoch: u64,
     pub time: Instant,
     pub nodes: Vec<Node>,
+    #[cfg(target_os = "macos")]
+    pub mode: ObservationMode,
     pub image_size: Option<(u64, u64)>,
     pub text_search_allowed: bool,
     pub(super) last_element_id: usize,
@@ -62,6 +68,8 @@ impl ObservationMode {
             "semantic" => Ok(Self::Semantic),
             "fused" => Ok(Self::Fused),
             "visual" => Ok(Self::Visual),
+            #[cfg(target_os = "macos")]
+            "visualText" => Ok(Self::SearchText),
             _ => Err(bad("Unsupported observation mode.")),
         }
     }
@@ -70,6 +78,7 @@ impl ObservationMode {
         match self {
             Self::Semantic => "semantic",
             Self::Fused => "fused",
+            Self::SearchText if cfg!(target_os = "macos") => "visualText",
             Self::Visual | Self::SearchText => "visual",
         }
     }
@@ -89,6 +98,29 @@ fn normalized(t: &str) -> String {
     t.trim().to_lowercase()
 }
 impl Data {
+    pub(super) fn remember_root(&mut self, row: &Value) -> Option<Window> {
+        let wire = row["rootRef"].as_str().filter(|s| !s.is_empty())?;
+        let pid = row["pid"].as_u64().filter(|pid| *pid > 0)?;
+        let id = self
+            .roots
+            .values()
+            .find(|root| root.wire == wire && root.pid == pid)
+            .map(|root| root.id.clone())
+            .unwrap_or_else(|| {
+                self.next_root += 1;
+                format!("@r{}", self.next_root)
+            });
+        let window = Window {
+            id: id.clone(),
+            wire: wire.into(),
+            pid,
+            title: clipped(&row["title"], 512),
+            app: clipped(&row["appName"], 256),
+        };
+        self.roots.insert(id, window.clone());
+        Some(window)
+    }
+
     pub(super) async fn find(&mut self, backend: &Native, p: &Value) -> Result<Value> {
         let app = normalized(p["app"].as_str().unwrap_or(""));
         let filter = normalized(p["text"].as_str().unwrap_or(""));
@@ -153,20 +185,9 @@ impl Data {
         let count = matches.len();
         let mut results = Vec::new();
         for (_, _, _, _, name, title, row) in matches.into_iter().take(12) {
-            let Some(wire) = row["rootRef"].as_str() else {
+            let Some(Window { id, pid, wire, .. }) = self.remember_root(row) else {
                 continue;
             };
-            let Some(pid) = row["pid"].as_u64().filter(|pid| *pid > 0) else {
-                continue;
-            };
-            let known = self
-                .roots
-                .values()
-                .find(|root| root.wire == wire && root.pid == pid);
-            let id = known.map(|root| root.id.clone()).unwrap_or_else(|| {
-                self.next_root += 1;
-                format!("@r{}", self.next_root)
-            });
             results.push(json!({
                 "ref":id,"kind":row["kind"],"title":title,"app":name,"pid":pid,"bounds":row["bounds"],
                 "focused":row["isFocused"],"modal":row["isModal"],"main":row["isMain"],
@@ -174,16 +195,6 @@ impl Data {
                 "windowId":row["windowId"],"nativeRootRef":wire,"zOrder":row["zOrder"],
                 "sheetCount":row["metadata"]["sheetCount"], "pairing":row["metadata"]["pairing"],
             }));
-            self.roots.insert(
-                id.clone(),
-                Window {
-                    id,
-                    wire: wire.into(),
-                    pid,
-                    title,
-                    app: name,
-                },
-            );
         }
         Ok(output(json!({"roots":results,"totalMatches":count}), None))
     }
@@ -196,8 +207,11 @@ impl Data {
         epoch: u64,
     ) -> Result<Value> {
         // Native Wayland screenshots require a granted portal session even if XWayland is present.
-        let include_image = mode != ObservationMode::Semantic && platform::visual_supported();
-        let capture = json!({
+        let include_image = mode != ObservationMode::Semantic
+            && platform::visual_supported()
+            && !(cfg!(target_os = "macos") && mode == ObservationMode::Fused);
+        #[allow(unused_mut)]
+        let mut capture = json!({
             "rootRef":root.wire,
             "includeImage":include_image,
             "readText":mode.read_text(),
@@ -205,6 +219,10 @@ impl Data {
             "maxNodes":512,
             "maxDimension":if mode==ObservationMode::Visual{1600}else{900}
         });
+        #[cfg(target_os = "macos")]
+        if include_image {
+            capture["recognizeText"] = json!(mode == ObservationMode::SearchText);
+        }
         let mut result = platform::look(backend, &capture)
             .await
             .map_err(native_error)?;
@@ -221,17 +239,22 @@ impl Data {
         let dimensions = result["image"]["width"]
             .as_u64()
             .zip(result["image"]["height"].as_u64());
-        let mime = if cfg!(target_os = "linux") {
-            "image/png"
+        let key = if cfg!(target_os = "macos") {
+            "pngBase64"
         } else {
-            "image/jpeg"
+            "jpegBase64"
         };
         let image = reason
-            .and_then(|_| result["image"].get_mut("jpegBase64"))
+            .and_then(|_| result["image"].get_mut(key))
             .map(Value::take)
-            .filter(|v| v.as_str().is_some_and(|s| s.len() <= 8 * 1024 * 1024))
-            .map(|data| json!({"type":"image","mimeType":mime,"data":data}));
-        let detail = json!({"stateId":id,"root":root.id,"title":root.title,"complete":result["complete"],
+            .filter(|v| {
+                v.as_str().is_some_and(|s| {
+                    !s.is_empty() && (cfg!(target_os = "macos") || s.len() <= 8 * 1024 * 1024)
+                })
+            })
+            .map(|data| json!({"type":"image","mimeType":"image/png","data":data}));
+        #[allow(unused_mut)]
+        let mut detail = json!({"stateId":id,"root":root.id,"title":root.title,"complete":result["complete"],
             "nodeCount":nodes.len(),"outline":outline});
         let render_limit = if truncated {
             ", folded output truncated"
@@ -240,6 +263,41 @@ impl Data {
         };
         let note = note::WindowNote::observe(&nodes, &result, previous.map(|cap| &cap.note));
         let note_text = note.render(root);
+        #[cfg(target_os = "macos")]
+        let note_text = {
+            let mut note_text = note_text;
+            if result["openPanel"] == true {
+                note_text.push_str(
+                    "\nMac Open panel. For a known path, use Command-Shift-G, observe Go to Folder, set the full path and check it before Return. Verify the selected file before pressing Open once. Check the receiving window even if the panel closes without acknowledgement.",
+                );
+            }
+            if result["savePanel"] == true {
+                note_text.push_str(
+                    "\nMac Save panel. For a known destination, send Command-Shift-G and enter only the full folder path in Go to Folder. Check the path before Return. Then set just the filename in Save As, read it back and check the folder shown in Where. Press Save once. Verify the result in the receiving window. Stop at an unexpected replacement prompt.",
+                );
+            }
+            if nodes.iter().any(|n| n.picture_only) {
+                note_text.push_str(
+                    "\nFor drawn controls, click the matching RecognizedText ref after checking the image. Use press only on an accessible control that offers press.",
+                );
+            }
+            detail["mode"] = mode.label().into();
+            if include_image {
+                let (width, height) = dimensions
+                    .filter(|_| image.is_some())
+                    .ok_or_else(|| bad("The Mac helper did not return a window image."))?;
+                let failed = result["image"]["ocrUnavailable"] == true;
+                detail["image"] = json!({"width":width,"height":height,"origin":"topLeft","units":"pixels","ocrUnavailable":failed});
+                let status = if failed {
+                    " Text recognition failed. The image is still available."
+                } else {
+                    ""
+                };
+                format!("{} Window image {width} × {height} pixels, stateId {id}. Use image coordinates from the top left, x right and y down. Before the first pointer action, focus the target window and use its returned state.{status}\n{note_text}", mode.label())
+            } else {
+                note_text
+            }
+        };
         let mut text = format!(
             "Observed {} {} {} — {}. Returned the latest outline state.\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
             mode.label(),
@@ -248,7 +306,7 @@ impl Data {
             root.title,
             nodes.len()
         );
-        if let Some(reason) = reason {
+        if let Some(reason) = reason.filter(|_| image.is_some()) {
             text.push_str("\n\n");
             text.push_str(reason);
         }
@@ -273,8 +331,11 @@ impl Data {
             epoch,
             time: Instant::now(),
             nodes,
+            #[cfg(target_os = "macos")]
+            mode,
             image_size,
-            text_search_allowed: mode != ObservationMode::Semantic
+            text_search_allowed: cfg!(target_os = "linux")
+                && include_image
                 && result["readText"]["executed"] != true,
             last_element_id,
             note,
@@ -308,7 +369,7 @@ impl Data {
         };
 
         let retained = capture.nodes.len() - (target.end - index);
-        let budget = (MAX_EXPANDED_NODES - retained).min(512);
+        let budget = MAX_EXPANDED_NODES.saturating_sub(retained).min(512);
         if budget <= target.end - index && budget < 512 {
             return Ok(capture.render_subtree(index, depth));
         }
@@ -338,6 +399,11 @@ impl Data {
                 "The subtree could not be observed. Observe the window again.",
             ));
         }
+        // A scoped AX refresh has no new pixels. Keep the frozen image targets.
+        #[cfg(target_os = "macos")]
+        if index == 0 {
+            nodes.extend(capture.nodes.iter().filter(|n| n.picture_only).cloned());
+        }
         current.graft(index, nodes);
         current.look = look.to_owned();
         Ok(current.render_subtree(index, depth))
@@ -345,7 +411,9 @@ impl Data {
 }
 fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
     match mode {
-        "visual" => Some("An image was requested explicitly for visual verification."),
+        "visual" | "visualText" => {
+            Some("An image was requested explicitly for visual verification.")
+        }
         "fused" if nodes.len() < 3 => {
             Some("Only a few outline nodes were found, so the look image is attached for context.")
         }
@@ -367,14 +435,17 @@ fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
     }
 }
 pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>) {
-    if depth > 24 || into.len() >= 512 {
+    // The helper appends OCR lines after the independently budgeted AX tree.
+    let recognized =
+        cfg!(target_os = "macos") && v["pictureOnly"] == true && v["role"] == "RecognizedText";
+    if depth > 24 || (!recognized && into.len() >= 512) {
         return;
     }
     let Some(wire) = v["ref"].as_str() else {
         return;
     };
     let index = into.len();
-    let caps = [
+    let mut caps: Vec<String> = [
         ("press", "canPress"),
         ("focus", "canFocus"),
         ("setValue", "canSetValue"),
@@ -387,6 +458,13 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
     .filter(|(_, flag)| v[*flag] == true)
     .map(|(k, _)| (*k).into())
     .collect();
+    let value_readable = recognized || (v["valueReadable"] != false && v.get("value").is_some());
+    if recognized {
+        caps.push("click".into());
+    }
+    if cfg!(target_os = "macos") && value_readable {
+        caps.push("readText".into());
+    }
     let actions = v["actions"]
         .as_array()
         .into_iter()
@@ -406,18 +484,26 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         subrole: clipped(&v["subrole"], 128),
         identifier: clipped(&v["identifier"], 512),
         name: clipped(&v["title"], 512),
-        value: clipped(&v["value"], 512),
+        value: if recognized {
+            v["title"].as_str().unwrap_or_default().to_owned()
+        } else {
+            clipped(&v["value"], 512)
+        },
         text: clipped(&v["description"], 256),
         rect: v["rect"].clone(),
         capabilities: caps,
         actions,
         offscreen: v["offscreen"] == true,
         picture_only: v["pictureOnly"] == true,
-        value_readable: v["valueReadable"] != false && v.get("value").is_some(),
+        value_readable,
+        #[cfg(target_os = "macos")]
+        show_panel_value: v["showPanelValue"] == true,
         depth,
         parent,
         end: index + 1,
         focused: v["focused"] == true,
+        selected: cfg!(target_os = "macos") && v["selected"] == true,
+        disabled: cfg!(target_os = "macos") && v["disabled"] == true,
         truncated: v["truncated"] == true,
         scroll_extent: v["scrollExtent"]["seen"]
             .as_u64()
@@ -439,10 +525,11 @@ pub(super) fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
     let mut unfolded = vec![false; nodes.len()];
     for (index, node) in nodes.iter().enumerate() {
         if node.focused
+            || node.selected
             || node.truncated
             || matches!(
                 node.role.as_str(),
-                "dialog" | "sheet" | "AXDialog" | "AXSheet"
+                "dialog" | "sheet" | "Dialog" | "Sheet" | "AXDialog" | "AXSheet"
             )
         {
             let mut current = Some(index);
@@ -462,8 +549,15 @@ pub(super) fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
         if !node.name.is_empty() {
             let _ = write!(text, " \"{}\"", node.name.replace(['\n', '\r'], " "));
         }
+        #[cfg(target_os = "macos")]
+        if node.show_panel_value {
+            let _ = write!(text, " = {}", json!(node.value));
+        }
         if !node.capabilities.is_empty() {
             let _ = write!(text, " {{{}}}", node.capabilities.join(","));
+        }
+        for state in node.states() {
+            let _ = write!(text, " [{state}]");
         }
         if node.truncated {
             text.push_str(" [truncated]");
@@ -502,8 +596,39 @@ pub(super) fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
     (shown, text.trim_end().to_owned(), truncated)
 }
 impl Node {
+    pub(super) fn center(&self) -> Value {
+        let center = |coordinate: &str, size: &str| {
+            self.rect[coordinate]
+                .as_f64()
+                .zip(self.rect[size].as_f64())
+                .filter(|(_, size)| *size > 0.0)
+                .map(|(coordinate, size)| coordinate + size / 2.0)
+        };
+        json!({"x":center("x","w"), "y":center("y","h")})
+    }
+
+    fn states(&self) -> impl Iterator<Item = &'static str> {
+        [
+            (cfg!(target_os = "macos") && self.focused, "focused"),
+            (self.selected, "selected"),
+            (self.disabled, "disabled"),
+        ]
+        .into_iter()
+        .filter_map(|(yes, label)| yes.then_some(label))
+    }
+
     fn summary(&self, detail: bool) -> Value {
         let mut v = json!({"ref":self.id,"role":self.role,"name":self.name,"capabilities":self.capabilities});
+        for state in self.states() {
+            v[state] = true.into();
+        }
+        if cfg!(target_os = "macos") && self.picture_only {
+            v["center"] = self.center();
+        }
+        #[cfg(target_os = "macos")]
+        if self.show_panel_value && !detail {
+            v["value"] = self.value.clone().into();
+        }
         if detail {
             v["value"] = self.value.clone().into();
             v["description"] = self.text.clone().into();
@@ -513,6 +638,14 @@ impl Node {
     }
 }
 impl Capture {
+    pub(super) fn successor_mode(&self) -> ObservationMode {
+        #[cfg(target_os = "macos")]
+        if self.image_size.is_some() {
+            return self.mode;
+        }
+        ObservationMode::Fused
+    }
+
     pub(super) fn node_index(&self, id: &str) -> Result<usize> {
         self.nodes
             .iter()
@@ -605,11 +738,16 @@ impl Capture {
             use std::fmt::Write as _;
             let _ = write!(
                 text,
-                "\n{}{} {} {}{}",
+                "\n{}{} {} {}{}{}",
                 "  ".repeat(node.depth - target.depth),
                 node.id,
                 node.role,
                 json!(label(node)),
+                if cfg!(target_os = "macos") && !node.capabilities.is_empty() {
+                    format!(" {{{}}}", node.capabilities.join(","))
+                } else {
+                    String::new()
+                },
                 if node.truncated { " [truncated]" } else { "" },
             );
         }
@@ -647,6 +785,7 @@ impl Capture {
                 .filter(|(present, _)| *present)
                 .map(|(_, label)| label.to_owned())
                 .collect::<Vec<_>>();
+                annotations.extend(node.states().map(str::to_owned));
                 if let Some((seen, total)) = node.scroll_extent {
                     annotations.push(format!("scrollable {seen}/{total}"));
                 }
@@ -658,11 +797,16 @@ impl Capture {
                         items.join(",")
                     }
                 };
-                let text = format!(
+                #[allow(unused_mut)]
+                let mut text = format!(
                     "{} {} {}\npath: {path}\nrect: {}\nactions: {}\ncapabilities: {}\nannotations: {}",
                     node.id, node.role, json!(label(node)), node.rect,
                     list(&node.actions), list(&node.capabilities), list(&annotations),
                 );
+                #[cfg(target_os = "macos")]
+                if node.show_panel_value {
+                    text.push_str(&format!("\nvalue: {}", json!(node.value)));
+                }
                 detail["actions"] = json!(node.actions);
                 detail["annotations"] = json!(annotations);
                 detail["path"] = json!(path);
@@ -764,8 +908,32 @@ impl Capture {
                     .as_str()
                     .filter(|value| !value.is_empty())
                     .unwrap_or("(unlabeled)");
+                let mut hints = String::new();
+                if cfg!(target_os = "macos") {
+                    if let Some(caps) = row["capabilities"].as_array().filter(|a| !a.is_empty()) {
+                        let caps = caps
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        hints = format!(" {{{caps}}}");
+                    }
+                    if let Some(value) = row.get("value") {
+                        hints.push_str(&format!(" = {value}"));
+                    }
+                    for state in ["focused", "selected", "disabled"] {
+                        if row[state] == true {
+                            hints.push_str(&format!(" [{state}]"));
+                        }
+                    }
+                    if let (Some(x), Some(y)) =
+                        (row["center"]["x"].as_f64(), row["center"]["y"].as_f64())
+                    {
+                        hints.push_str(&format!(" center ({x},{y})"));
+                    }
+                }
                 format!(
-                    "{} {} {} [{}{score}]\n  path: {}",
+                    "{} {} {} [{}{score}]{hints}\n  path: {}",
                     row["ref"].as_str().unwrap_or(""),
                     row["role"]
                         .as_str()
@@ -836,6 +1004,61 @@ fn node_path_segment(node: &Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn save_outline_distinguishes_live_values_from_labels_and_unrelated_fields() {
+        let mut nodes = Vec::new();
+        flatten(
+            &json!({"role":"Sheet","ref":"save","children":[
+                {"role":"PopUpButton","ref":"dest","title":"Where:","value":"Nested",
+                    "showPanelValue":true,"valueReadable":true},
+                {"role":"TextField","ref":"name","title":"Save As:","value":"A \"fox\" 🦊.txt",
+                    "showPanelValue":true,"valueReadable":true,"canSetValue":true},
+                {"role":"TextField","ref":"tags","title":"Tags:","value":"not part of the name"}
+            ]}),
+            None,
+            0,
+            &mut nodes,
+        );
+        let (_, rendered, _) = folded_outline(&nodes);
+        assert!(rendered.contains(r#"PopUpButton "Where:" = "Nested""#));
+        assert!(rendered.contains(r#"TextField "Save As:" = "A \"fox\" 🦊.txt""#));
+        assert!(!rendered.contains("not part of the name"));
+        assert!(nodes[1].value_readable);
+        assert_eq!(nodes[1].summary(false)["value"], "Nested");
+        assert!(nodes[3].summary(false).get("value").is_none());
+        assert_eq!(nodes[2].name, "Save As:");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn picker_exposes_selection_and_disabled_controls_across_folds() {
+        let mut nodes = Vec::new();
+        flatten(
+            &json!({"role":"Sheet","ref":"dialog","children":[
+                {"role":"SplitGroup","ref":"group","children":[
+                    {"role":"Outline","ref":"list","focused":true,"children":[
+                        {"role":"Row","ref":"row","children":[
+                            {"role":"TextField","ref":"item","title":"/Samples/Field Guide.txt","selected":true}
+                        ]}
+                    ]},
+                    {"role":"Button","ref":"button","title":"Open","disabled":true}
+                ]}
+            ]}),
+            None,
+            0,
+            &mut nodes,
+        );
+        let (rows, text, truncated) = folded_outline(&nodes);
+        assert!(!truncated);
+        assert!(text.contains("Outline [focused]"));
+        assert!(text.contains("\"/Samples/Field Guide.txt\" [selected]"));
+        assert!(text.contains("\"Open\" [disabled]"));
+        assert_eq!(rows[4]["selected"], true);
+        assert_eq!(rows[5]["disabled"], true);
+        assert!(nodes[5].capabilities.is_empty());
+    }
 
     #[test]
     fn folded_outline_keeps_structural_paths_beyond_the_first_forty_elements() {

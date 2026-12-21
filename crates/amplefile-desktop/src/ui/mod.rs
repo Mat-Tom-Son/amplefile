@@ -105,12 +105,27 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
-        self.ellipsized(value.into(), style, false, None)
+        self.ellipsized(value.into(), style, ellipsis::Trim::End, None)
+    }
+
+    /// Fit filenames in a single shaped run so the extension directly follows
+    /// the ellipsis and stays legible at every supported text size.
+    pub fn file_label(self, name: impl Into<SharedString>, style: Text, folder: bool) -> Div {
+        self.ellipsized(
+            name.into(),
+            style,
+            if folder {
+                ellipsis::Trim::End
+            } else {
+                ellipsis::Trim::Filename
+            },
+            None,
+        )
     }
 
     /// .fm-goto-path keeps the name and nearest parents at the end.
     pub fn path_label(self, path: impl Into<SharedString>) -> Div {
-        self.ellipsized(path.into(), Text::Compact, true, None)
+        self.ellipsized(path.into(), Text::Compact, ellipsis::Trim::Start, None)
             .text_right()
     }
 
@@ -118,9 +133,74 @@ impl Ui {
         self,
         value: SharedString,
         style: Text,
-        trim_start: bool,
+        trim: ellipsis::Trim,
         mark: Option<ellipsis::Mark>,
     ) -> Div {
+        self.single_line(
+            style,
+            ellipsis::Ellipsis {
+                text: value,
+                trim,
+                mark,
+                clipped: None,
+            },
+        )
+    }
+
+    /// Only offer the full text on hover if the shaped line was shortened.
+    /// Use the final width, including the space taken by icons and shortcuts.
+    pub fn hinted_label(
+        self,
+        id: impl Into<gpui::ElementId>,
+        value: impl Into<SharedString>,
+        style: Text,
+    ) -> gpui::Stateful<Div> {
+        self.label_with_hint(id, value.into(), style, ellipsis::Trim::End)
+    }
+
+    /// Keep short qualifiers visible when many Connected Folders or Workers
+    /// share a prefix. The hint still gives the entire original name.
+    pub fn folder_label(
+        self,
+        id: impl Into<gpui::ElementId>,
+        value: impl Into<SharedString>,
+        style: Text,
+    ) -> Div {
+        div().min_w_0().child(
+            self.label_with_hint(id, value.into(), style, ellipsis::Trim::Folder)
+                .w_full(),
+        )
+    }
+
+    fn label_with_hint(
+        self,
+        id: impl Into<gpui::ElementId>,
+        text: SharedString,
+        style: Text,
+        trim: ellipsis::Trim,
+    ) -> gpui::Stateful<Div> {
+        use gpui::{AppContext, InteractiveElement, StatefulInteractiveElement};
+        let clipped = std::rc::Rc::new(std::cell::Cell::new(false));
+        self.single_line(
+            style,
+            ellipsis::Ellipsis {
+                text: text.clone(),
+                trim,
+                mark: None,
+                clipped: Some(clipped.clone()),
+            },
+        )
+        .id(id)
+        .tooltip(move |_, cx| {
+            if clipped.get() {
+                Tooltip::view(self, text.clone(), cx)
+            } else {
+                cx.new(|_| gpui::Empty).into()
+            }
+        })
+    }
+
+    fn single_line(self, style: Text, label: ellipsis::Ellipsis) -> Div {
         self.metrics
             .text(
                 row()
@@ -129,11 +209,7 @@ impl Ui {
                     .overflow_hidden(),
                 style,
             )
-            .child(ellipsis::Ellipsis {
-                text: value,
-                trim_start,
-                mark,
-            })
+            .child(label)
     }
 }
 

@@ -19,6 +19,19 @@ impl SavedWindow {
     fn from_window(id: &str, w: &Window) -> Self {
         let kind = w.window_bounds();
         let b = kind.get_bounds();
+        // AppKit creates titled windows from a content rectangle. Saving the
+        // outer frame as that rectangle adds a title bar on every relaunch.
+        #[cfg(target_os = "macos")]
+        let b = if matches!(kind, WindowBounds::Windowed(_)) {
+            let content = w.viewport_size();
+            let scale = w.content_scale();
+            Bounds::new(
+                b.origin,
+                size(content.width * scale, content.height * scale),
+            )
+        } else {
+            b
+        };
         Self {
             id: id.into(),
             bounds: Some([
@@ -39,7 +52,10 @@ impl SavedWindow {
             .map(|v| {
                 Bounds::new(
                     point(Pixels::from(v[0]), Pixels::from(v[1])),
-                    size(Pixels::from(v[2]), Pixels::from(v[3])),
+                    size(
+                        Pixels::from(v[2]).max(FILE_WINDOW_MIN_WIDTH),
+                        Pixels::from(v[3]).max(FILE_WINDOW_MIN_HEIGHT),
+                    ),
                 )
             })
             .filter(|b| cx.displays().iter().any(|d| d.bounds().intersects(b)))
@@ -181,11 +197,57 @@ pub fn start(
         #[cfg(target_os = "linux")]
         file_close_notice_pending: false,
     });
+    watch_registrations(state, cx);
     if !show_files {
         cx.global_mut::<Book>().restoring = false;
         return;
     }
     restore_saved(targets, home, cx);
+}
+
+// A CLI or Worker can connect or disconnect a folder without going through
+// a file window. Use one subscription for every window and tab in this app.
+fn watch_registrations(state: PathBuf, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let root = state.clone();
+        let watch = cx
+            .background_executor()
+            .spawn(async move { crate::folder_watch::Subscription::registrations(&root) })
+            .await;
+        let watch = match watch {
+            Ok(watch) => watch,
+            Err(error) => {
+                eprintln!("Could not watch Connected Folders: {error}");
+                return;
+            }
+        };
+        // Read after subscribing to cover a change during window restoration.
+        loop {
+            let root = state.clone();
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move { amplefile_core::Registry::load(&root) })
+                .await;
+            match snapshot {
+                Ok(registry) => {
+                    if cx
+                        .update(|cx| registrations_changed(registry.folders(), cx))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                Err(error) => eprintln!("Could not refresh Connected Folders: {error}"),
+            }
+            if watch.changed_children().await.is_err() {
+                return;
+            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(80))
+                .await;
+        }
+    })
+    .detach();
 }
 
 fn restoration_order(saved: &Saved) -> Vec<SavedWindow> {

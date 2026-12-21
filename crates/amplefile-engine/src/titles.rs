@@ -6,8 +6,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+enum TitleTarget {
+    Worker(String),
+    Agent(std::path::PathBuf),
+}
+
 struct TitleRequest {
-    scope: String,
+    target: TitleTarget,
     turn: TurnRecord,
 }
 impl TitleRequest {
@@ -21,13 +26,21 @@ impl TitleRequest {
         );
         msg.kind = Some("conversation_title".into());
         msg.details.insert("titleSource".into(), json!(source));
-        append_automatic_title(
-            &turn.request.cwd,
-            &self.scope,
-            &turn.request.chat_id,
-            &turn.user_message_id(),
-            &msg,
-        )
+        match &self.target {
+            TitleTarget::Agent(state) => amplefile_core::append_automatic_agent_title(
+                state,
+                &turn.request.chat_id,
+                &turn.user_message_id(),
+                &msg,
+            ),
+            TitleTarget::Worker(scope) => append_automatic_title(
+                &turn.request.cwd,
+                scope,
+                &turn.request.chat_id,
+                &turn.user_message_id(),
+                &msg,
+            ),
+        }
         .map_err(Into::into)
     }
 }
@@ -68,9 +81,6 @@ fn title_from_reply(reply: &str) -> Option<String> {
 }
 impl Engine {
     pub(super) fn generate_chat_title(&self, turn: TurnRecord) -> crate::EngineResult<()> {
-        let Some(scope) = turn.connected_folder_id.clone() else {
-            return Ok(());
-        };
         if turn.compaction
             || turn.picture_child
             || turn.status != TurnStatus::Succeeded
@@ -78,10 +88,16 @@ impl Engine {
         {
             return Ok(());
         }
-        if self.inner.store.folder_id(&turn.request.cwd)?.as_ref() != Some(&scope) {
-            return Ok(());
-        }
-        let req = TitleRequest { scope, turn };
+        let target = match (&turn.connected_folder_id, turn.is_agent) {
+            (None, true) => TitleTarget::Agent(self.inner.store.base.clone()),
+            (Some(scope), false)
+                if self.inner.store.folder_id(&turn.request.cwd)?.as_ref() == Some(scope) =>
+            {
+                TitleTarget::Worker(scope.clone())
+            }
+            _ => return Ok(()),
+        };
+        let req = TitleRequest { target, turn };
         if !req.write("attempted", "New Chat")? {
             return Ok(());
         }
@@ -100,8 +116,12 @@ impl Engine {
         let reply = self.generate_auxiliary(&choice, &prompt, cancel.clone())?;
         if !cancel.load(Ordering::Acquire)
             && let Some(title) = title_from_reply(&reply)
-            && self.inner.store.folder_id(&record.cwd)?.as_ref() == Some(&req.scope)
         {
+            if let TitleTarget::Worker(scope) = &req.target
+                && self.inner.store.folder_id(&record.cwd)?.as_ref() != Some(scope)
+            {
+                return Ok(());
+            }
             req.write("generated", &title)?;
         }
         Ok(())

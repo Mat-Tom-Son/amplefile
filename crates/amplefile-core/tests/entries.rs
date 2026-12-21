@@ -237,3 +237,41 @@ fn plain_fence_covers_ancestors_link_spelling_targets_and_pending_roots() -> io:
     assert!(assert_plain_path(&state, &root, false).is_err());
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn spelling_only_rename_roundtrips_through_history_without_replacing_a_neighbor() -> io::Result<()>
+{
+    use amplefile_core::{rename_entry, restore_checkpoint};
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Workbench");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let initial = Path::new("Draft.txt");
+    let renamed = "draft.txt";
+    fs::write(root.join(initial), b"saved")?;
+    let inode = root.join(initial).metadata()?.ino();
+    let check = |expected: &Path| -> io::Result<()> {
+        let listing = fs::read_dir(&root)?.collect::<io::Result<Vec<_>>>()?;
+        assert!(listing.iter().any(|row| row.path() == root.join(expected)));
+        assert_eq!(root.join(expected).metadata()?.ino(), inode);
+        assert_eq!(fs::read(root.join(expected))?, b"saved");
+        Ok(())
+    };
+    let changed = rename_entry(&state, &folder, initial, renamed)?;
+    check(Path::new(renamed))?;
+    let undone = restore_checkpoint(&state, &folder, &changed.safety_checkpoint_id)?;
+    check(initial)?;
+    restore_checkpoint(&state, &folder, &undone.safety_checkpoint_id)?;
+    check(Path::new(renamed))?;
+    fs::write(root.join("taken.txt"), b"other")?;
+    assert!(rename_entry(&state, &folder, Path::new(renamed), "taken.txt").is_err());
+    assert_eq!(fs::read(root.join("taken.txt"))?, b"other");
+    check(Path::new(renamed))?;
+    fs::hard_link(root.join(renamed), root.join("alias.txt"))?;
+    assert!(rename_entry(&state, &folder, Path::new(renamed), "alias.txt").is_err());
+    check(Path::new(renamed))
+}

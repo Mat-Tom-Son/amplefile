@@ -315,7 +315,7 @@ fn save_settings(engine: &Engine, h: Harness) -> crate::EngineResult<()> {
         Harness::Pi => (
             "pi",
             json!({
-                "launchArgs": "--no-extensions --no-skills --no-prompt-templates",
+                "launchArgs": "--no-prompt-templates",
                 "binaryPath": root.join("tools/pi/bin/pi")
             }),
         ),

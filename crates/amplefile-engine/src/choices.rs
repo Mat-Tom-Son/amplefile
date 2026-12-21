@@ -137,6 +137,14 @@ impl ModelChoices {
         {
             resolved.thinking = None;
         }
+        // A saved, undated Claude ID may be an Electron compatibility alias
+        // rather than a model the installed CLI can select directly.
+        if resolved.id == Harness::ClaudeCode
+            && resolved.model.starts_with("claude-")
+            && let Some(model) = find_model(catalog, &resolved)
+        {
+            resolved.model.clone_from(&model.id);
+        }
         Ok(resolved)
     }
     pub(crate) fn selected_thinking(

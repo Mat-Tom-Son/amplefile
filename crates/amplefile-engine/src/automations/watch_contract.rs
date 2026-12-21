@@ -10,6 +10,30 @@ pub(super) fn wait_for_run(service: &Automations, run: &str) -> crate::EngineRes
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn native_sleep_clock_and_out_of_order_observations() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("state");
+    let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+    let service = Automations::open(&profile, engine.clone())?;
+    let initial = (0..8)
+        .find_map(|_| suspend_offset())
+        .expect("the platform provides both awake and continuous clocks");
+    service.observe_resume(Some(initial));
+    let epoch = lock(&service.inner.state).watch_epoch;
+    service.observe_resume(Some(initial + 60_000));
+    let wake = lock(&service.inner.state).watch_epoch;
+    assert_eq!(wake, epoch + 1);
+    // Another scan sampled the old offset before the first thread resumed.
+    service.observe_resume(Some(initial));
+    service.observe_resume(Some(initial + 60_000));
+    assert_eq!(lock(&service.inner.state).watch_epoch, wake);
+    service.shutdown();
+    engine.shutdown();
+    Ok(())
+}
+
 #[test]
 fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
     let temp = tempfile::tempdir()?;

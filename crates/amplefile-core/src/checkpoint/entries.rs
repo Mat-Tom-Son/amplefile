@@ -836,9 +836,24 @@ fn copy_batch<T>(
     }
     if let CopySources::Paths { paths, owner } = sources {
         for source in paths {
+            // Keep the relative selection in the error, including when an
+            // intermediate folder disappeared. Never expose the owning root.
+            let source_error = |error: crate::CoreError| {
+                if owner.is_some() && error.kind() == io::ErrorKind::NotFound {
+                    crate::CoreError::with_kind(
+                        error.kind(),
+                        format!(
+                            "Could not copy “{}” from the source Connected Folder. A file or folder was not found.",
+                            source.display()
+                        ),
+                    )
+                } else {
+                    error
+                }
+            };
             let (physical, source_dir) = if let Some(owner) = owner {
                 owner.check_nested(source, true)?;
-                let (dir, _) = owner.parent(source)?;
+                let (dir, _) = owner.parent(source).map_err(source_error)?;
                 (owner.path.join(source), dir)
             } else {
                 let source = std::path::absolute(source)?;
@@ -877,7 +892,8 @@ fn copy_batch<T>(
                 &stage.dir,
                 &dest_name,
                 0,
-            )?;
+            )
+            .map_err(source_error)?;
             add_staged(dest, entry, &mut reserved)?;
         }
     }
@@ -972,6 +988,38 @@ pub fn move_entry(
         .ok_or_else(|| invalid("Choose a file or folder to move."))?;
     relocate(state, folder, path, &to_dir.join(name), false)
 }
+/// On case-insensitive APFS the requested spelling can resolve to the
+/// original entry. A different hard link is still a real collision. Check
+/// the directory's stored names and keep the atomic no-replace rename.
+pub(super) fn spelling_change(scope: &Scope, from: &Path, to: &Path) -> crate::CoreResult<bool> {
+    if !cfg!(target_os = "macos") || from == to || from.parent() != to.parent() {
+        return Ok(false);
+    }
+    let (dir, old) = scope.parent(from)?;
+    let new = to
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| invalid("Invalid rename."))?;
+    if folded(&old) != folded(new) {
+        return Ok(false);
+    }
+    let source = fs::statat(&dir, old.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    let target = fs::statat(&dir, new, AtFlags::SYMLINK_NOFOLLOW)?;
+    if (source.st_dev, source.st_ino) != (target.st_dev, target.st_ino) {
+        return Ok(false);
+    }
+    let mut found = false;
+    for row in fs::Dir::read_from(&dir)? {
+        let entry = row?;
+        let name = entry.file_name().to_bytes();
+        if name == new.as_bytes() {
+            return Ok(false);
+        }
+        found |= name == old.as_bytes();
+    }
+    Ok(found)
+}
+
 fn relocate(
     state: &Path,
     folder: &ConnectedFolder,
@@ -1005,7 +1053,7 @@ fn relocate(
         }
         _ => return Err(invalid("Choose a file or folder to rename.").into()),
     };
-    if exists(&destination, &new_name)? {
+    if exists(&destination, &new_name)? && !(rename && spelling_change(&scope, path, to)?) {
         return Err(crate::CoreError::with_kind(
             io::ErrorKind::AlreadyExists,
             "That name already exists.",

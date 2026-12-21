@@ -361,6 +361,13 @@ pub(super) fn product_tools() {
     );
     let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
     assert_eq!(missing.to_string(), "There is no picture at missing.png.");
+    // Pictures/orchid.png exists. A different spelling must not send it.
+    let distinct =
+        image(json!({"prompt":"none","references":[" Pictures/orchid.png"]})).unwrap_err();
+    assert_eq!(
+        distinct.to_string(),
+        "There is no picture at  Pictures/orchid.png."
+    );
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -23,6 +23,13 @@ pub(super) fn call_prefix(task: Uuid) -> String {
     prefix
 }
 
+pub(super) fn call_guide(task: Uuid) -> String {
+    let prefix = call_prefix(task);
+    format!(
+        "Start amplefileCall at \"{prefix}000001\" this turn. Keep the UUID exactly 36 characters. Count up by one in the last six digits for each new call. Reuse a UUID only to retry identical arguments on the same tool."
+    )
+}
+
 pub(super) fn wrong_turn() -> io::Error {
     invalid(
         "This call does not belong to the running turn. Use the call identifier in the current message.",
@@ -30,11 +37,30 @@ pub(super) fn wrong_turn() -> io::Error {
 }
 
 pub(super) fn call_id(task: Uuid, input: &str) -> crate::EngineResult<Uuid> {
-    if input
-        .strip_prefix(&call_prefix(task))
-        .is_none_or(|tail| tail.len() != 6 || !tail.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return Err(wrong_turn().into());
+    // Models sometimes continue a UUID in hex after 000009. Keep the
+    // literal UUID for receipts and replay. Never renumber 00000a to 000010.
+    let prefix = call_prefix(task);
+    let tail = input.strip_prefix(&prefix).ok_or_else(wrong_turn)?;
+    if tail.is_empty() || !tail.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(invalid(format!(
+            "No tool ran. Keep {prefix} followed by six digits. After a suffix ending in f, carry to the next digit (00000f becomes 000010)."
+        )).into());
+    }
+    if tail.len() != 6 {
+        // Do not silently repair a receipt ID. Show the caller the whole
+        // spelling only when changing the zero padding would preserve it.
+        let digits = tail.trim_start_matches('0');
+        let hint = if digits.len() <= 6 {
+            format!(
+                "With that number the complete UUID is \"{prefix}{digits:0>6}\". Use it only if it belongs to this call."
+            )
+        } else {
+            format!("Keep {prefix} followed by six digits.")
+        };
+        return Err(invalid(format!(
+            "No tool ran. amplefileCall must be a 36-character UUID. {hint}"
+        ))
+        .into());
     }
     input
         .parse()
@@ -123,6 +149,23 @@ impl io::Write for ReadBudget {
 
 #[derive(Default)]
 pub(super) struct Calls(HashMap<Uuid, Arc<Invocation>>);
+
+impl Calls {
+    // A hint is not a reservation. Parallel calls still compete for the same
+    // entry and every retry must pass the tool and argument check.
+    fn unused_hint(&self, task: Uuid) -> String {
+        let prefix = call_prefix(task);
+        // In a sequential turn the first probe is already free.
+        let start = 1 + self.0.len() % 999_999;
+        for number in (start..=999_999).chain(1..start) {
+            let candidate = format!("{prefix}{number:06}");
+            if Uuid::parse_str(&candidate).is_ok_and(|id| !self.0.contains_key(&id)) {
+                return format!("For a new call, an unused amplefileCall is \"{candidate}\".");
+            }
+        }
+        "Use a new call number.".into()
+    }
+}
 
 pub fn session_token_matches(expected: &str, presented: &str) -> bool {
     use hmac::digest::CtOutput;
@@ -213,9 +256,10 @@ impl Engine {
                 Entry::Occupied(existing) => {
                     let previous = existing.get();
                     if previous.name != name || previous.argument_digest != argument_digest {
-                        return Err(invalid(
-                            "That call identifier belongs to a different tool or arguments. Use a new call number.",
-                        ).into());
+                        let hint = active.tool_calls.unused_hint(task);
+                        return Err(invalid(format!(
+                            "That call identifier belongs to a different tool or arguments. This request did not run. {hint}",
+                        )).into());
                     }
                     (previous.clone(), false)
                 }
@@ -403,6 +447,68 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn call_ids_preserve_decimal_and_hex_sequences_without_crossing_turns() {
+        let task = Uuid::new_v4();
+        let prefix = call_prefix(task);
+        let parse = |suffix: &str| call_id(task, &format!("{prefix}{suffix}"));
+        let mut ids = std::collections::HashSet::new();
+        for suffix in ["000009", "00000a", "00000b", "000010", "ffffff"] {
+            let id = parse(suffix).unwrap();
+            assert_eq!(id.to_string(), format!("{prefix}{suffix}"));
+            assert!(ids.insert(id));
+            assert_eq!(call_id(task, &id.to_string()).unwrap(), id);
+            assert!(call_id(Uuid::new_v4(), &id.to_string()).is_err());
+        }
+        assert_eq!(parse("00000A").unwrap(), parse("00000a").unwrap());
+        for suffix in ["", "0000a", "00000g", "00000-", "00000aa", "000010 "] {
+            assert!(parse(suffix).is_err(), "{suffix}");
+        }
+    }
+
+    #[test]
+    fn malformed_call_ids_offer_unambiguous_padding_without_executing() {
+        let task = Uuid::new_v4();
+        let prefix = call_prefix(task);
+        let expected = format!("{prefix}000010");
+        for suffix in ["10", "0000010", "00000010"] {
+            let error = call_id(task, &format!("{prefix}{suffix}")).unwrap_err();
+            assert!(error.to_string().contains(&expected));
+        }
+        for suffix in ["", "00000g", "1000010", " 10"] {
+            let error = call_id(task, &format!("{prefix}{suffix}")).unwrap_err();
+            assert!(!error.to_string().contains(&expected));
+        }
+        let foreign = call_id(Uuid::new_v4(), &format!("{prefix}0000010")).unwrap_err();
+        assert!(foreign.to_string().contains("does not belong"));
+        assert!(!foreign.to_string().contains(&prefix));
+    }
+
+    #[test]
+    fn conflict_hint_skips_used_ids_without_reserving_one() {
+        let task = Uuid::new_v4();
+        let prefix = call_prefix(task);
+        let mut calls = Calls::default();
+        for suffix in ["000001", "000003"] {
+            let id = call_id(task, &format!("{prefix}{suffix}")).unwrap();
+            calls.0.insert(
+                id,
+                Arc::new(Invocation {
+                    name: "find_roots".into(),
+                    argument_digest: Default::default(),
+                    result: Mutex::default(),
+                    settled: Condvar::new(),
+                }),
+            );
+        }
+        let hint = calls.unused_hint(task);
+        let candidate = hint.split('"').nth(1).unwrap();
+        let id = call_id(task, candidate).unwrap();
+        assert!(!calls.0.contains_key(&id));
+        assert_eq!(calls.0.len(), 2);
+        assert_eq!(hint, calls.unused_hint(task));
+    }
 
     #[test]
     fn replay_releases_large_reads_and_preserves_acknowledged_actions() {

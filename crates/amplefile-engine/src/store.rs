@@ -208,6 +208,13 @@ impl Store {
         Ok(())
     }
     pub fn folder_id(&self, cwd: &Path) -> crate::EngineResult<Option<String>> {
+        Ok(self.connected_folder(cwd)?.map(|folder| folder.id))
+    }
+
+    pub fn connected_folder(
+        &self,
+        cwd: &Path,
+    ) -> crate::EngineResult<Option<amplefile_core::ConnectedFolder>> {
         let registry = amplefile_core::Registry::load(&self.base)?;
         let Some(folder) = registry.root_at(cwd) else {
             return Ok(None);
@@ -217,7 +224,7 @@ impl Store {
                 "The Connected Folder identity has changed.",
             ));
         }
-        Ok(Some(folder.id.clone()))
+        Ok(Some(folder.clone()))
     }
 
     pub fn deliver(&self, record: &TurnRecord, settled: bool) -> crate::EngineResult<()> {
@@ -265,29 +272,8 @@ impl Store {
                     .unwrap_or_else(|| request.id.to_string())
                     .into(),
             );
-            if role == "assistant" && kind.is_none() && !record.tools.is_empty() {
-                let trail=record.tools.iter().enumerate().map(|(index,tool)| {
-                    let kind = if tool.name == "Thinking" { "thinking" } else { "tool" };
-                    let mut row=serde_json::json!({
-                        "kind": kind,
-                        "text": tool.name,
-                        "toolName": tool.name,
-                        "phase": match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},
-                        "order": index
-                    });
-                    if let Some(detail) = &tool.detail {
-                        row["detail"] = detail.clone().into();
-                    }
-                    if !tool.paths.is_empty() {
-                        row["paths"] = serde_json::json!(tool.paths);
-                    }
-                    if let Some(duration) = tool.duration_ms {
-                        row["durationMs"] = duration.into();
-                    }
-                    if let Some(image)=&tool.image {row["image"]=serde_json::json!(image);}
-                    row
-                }).collect::<Vec<_>>();
-                message.details.insert("workTrail".into(), trail.into());
+            if role == "assistant" && kind.is_none() {
+                record.add_reply_details(&mut message);
             }
             if role == "user" && !record.addressed_connected_folder_ids.is_empty() {
                 message.details.insert(
@@ -507,5 +493,83 @@ impl Store {
         self.root
             .join("sessions")
             .join(format!("{:x}", hash.finalize()))
+    }
+}
+
+impl TurnRecord {
+    pub fn has_presented_reply(&self) -> bool {
+        self.status.is_terminal() && !self.reply_segments.is_empty() && !self.reply.is_empty()
+    }
+
+    /// The open Chat can still be displaying the completed turn before it
+    /// reads the portable transcript. Give both views the same step ordering.
+    pub fn presented_reply(&self) -> Option<amplefile_core::ChatMessage> {
+        if !self.has_presented_reply() {
+            return None;
+        }
+        let mut message = amplefile_core::ChatMessage::turn(
+            self.assistant_message_id(),
+            "assistant",
+            self.reply.clone(),
+            self.ended_at_ms.unwrap_or(self.started_at_ms),
+        );
+        self.add_reply_details(&mut message);
+        Some(message)
+    }
+
+    fn add_reply_details(&self, message: &mut amplefile_core::ChatMessage) {
+        if !self.reply_segments.is_empty() {
+            message.details.insert(
+                "assistantPresentation".into(),
+                serde_json::json!({
+                    "version": 1, "segments": self.reply_segments, "truncated": false
+                }),
+            );
+        }
+        if !self.tools.is_empty() {
+            let mut segments = self.reply_segments.iter().peekable();
+            let mut order = 0;
+            let trail = self
+                .tools
+                .iter()
+                .map(|tool| {
+                    while segments.next_if(|segment| segment.order == order).is_some() {
+                        order += 1;
+                    }
+                    let kind = if tool.name == "Thinking" {
+                        "thinking"
+                    } else {
+                        "tool"
+                    };
+                    let phase = match tool.status.as_str() {
+                        "succeeded" => "complete",
+                        "failed" => "error",
+                        other => other,
+                    };
+                    let mut row = serde_json::json!({
+                        "kind": kind,
+                        "text": tool.name,
+                        "toolName": tool.name,
+                        "phase": phase,
+                        "order": order
+                    });
+                    order += 1;
+                    if let Some(detail) = &tool.detail {
+                        row["detail"] = detail.clone().into();
+                    }
+                    if !tool.paths.is_empty() {
+                        row["paths"] = serde_json::json!(tool.paths);
+                    }
+                    if let Some(duration) = tool.duration_ms {
+                        row["durationMs"] = duration.into();
+                    }
+                    if let Some(image) = &tool.image {
+                        row["image"] = serde_json::json!(image);
+                    }
+                    row
+                })
+                .collect::<Vec<_>>();
+            message.details.insert("workTrail".into(), trail.into());
+        }
     }
 }

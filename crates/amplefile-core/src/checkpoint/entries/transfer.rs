@@ -1,6 +1,6 @@
 use super::*;
-#[cfg(target_os = "linux")]
 use crate::error::TransferProblem;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::{
     collections::BTreeMap,
@@ -214,6 +214,25 @@ impl Pair<'_> {
             ).into());
         }
         if require_attributes {
+            #[cfg(target_os = "macos")]
+            {
+                // O_SYMLINK opens the link itself when this entry is a link.
+                let original = fs::openat(
+                    self.src,
+                    self.s,
+                    OFlags::RDONLY | OFlags::SYMLINK | OFlags::CLOEXEC | OFlags::NONBLOCK,
+                    Mode::empty(),
+                )?;
+                if EntryStamp::from(&a) != EntryStamp::from(&fs::fstat(&original)?) {
+                    return Err(invalid("The source changed during access verification.").into());
+                }
+                if crate::portable::has_mac_acl(&original)? {
+                    return Err(invalid(
+                        "The original has a Mac access control list that the copy cannot verify.",
+                    )
+                    .into());
+                }
+            }
             let source_attrs = attrs(self.src, self.s)?;
             let dest_attrs = attrs(self.dst, self.d)?;
             if source_attrs

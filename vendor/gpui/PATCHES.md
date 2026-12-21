@@ -146,6 +146,20 @@ follows patch dependencies.
     keeps typographic apostrophes, quotes, ellipses, and closing punctuation
     attached to their words instead of starting a wrapped line with them.
 
+34. [Mac key window notifications](patches/mac-34-key-window-reentry.patch)
+    releases the window lock before AppKit can call the delegate again
+    while a window resigns focus.
+
+35. [Mac file dragging](patches/mac-35-file-drag.patch) offers local file
+    URLs as copies through AppKit, keeps the application's typed drag inside
+    GPUI and releases it at the end of the native session. Mac destinations
+    also accept file URLs from modern pasteboards.
+
+36. [Tooltip dismissal](patches/36-tooltip-scroll.patch) cancels a pending
+    tooltip on scroll or press. When layout moves a control away from the
+    pointer, its old hint also goes away. A visible interactive tooltip
+    keeps its own hover handling.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

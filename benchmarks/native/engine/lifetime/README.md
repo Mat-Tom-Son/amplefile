@@ -6,7 +6,7 @@ The Engine reserves work before starting a turn, job, Automation, or provider se
 
 ## Run the process regression
 
-Build the Rust window-smoke example, then point it at the exact Engine executable to qualify. Use an empty evidence directory. The test runs private subprocesses and a scripted Claude Code peer on Linux without a display or account.
+Build the Rust window-smoke example, then point it at the exact Engine executable to qualify. Use an empty evidence directory. The test runs private subprocesses and a scripted Claude Code peer on Linux or macOS without a display or account.
 
 ```sh
 cargo build --locked -p amplefile-desktop --example window-smoke

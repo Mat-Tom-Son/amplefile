@@ -149,6 +149,7 @@ impl RequestError {
     fn kind(&self) -> io::ErrorKind {
         match self {
             RequestError::Missing => io::ErrorKind::NotFound,
+            RequestError::QuestionAlreadyAnswered => io::ErrorKind::AlreadyExists,
             RequestError::DamagedField(_) | RequestError::RecordedOutcome => {
                 io::ErrorKind::InvalidData
             }
