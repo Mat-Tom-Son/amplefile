@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -13,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "gpui"
 RELEASE = "gpui-0.2.2"
 CHECKSUM = "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707"
+# Relative UTF-8 paths and file contents from the checksum-verified crate.
+# Cargo does not fetch the archive when the workspace uses this local copy.
+TREE_CHECKSUM = "4d81c4aecc17dc9a7299638c268459cb325f890714456971593b366c9a02fb7f"
 PATCHES = (
     "patches/01-file-drag-api.patch",
     "patches/01-wayland-file-drag.patch",
@@ -73,53 +77,86 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def apply_patches(tree, *, reverse=False):
+    for patch in (reversed(PATCHES) if reverse else PATCHES):
+        args = ["git", "apply", "--no-index"]
+        if reverse:
+            args.append("--reverse")
+        subprocess.run(
+            [*args, VENDOR / patch],
+            cwd=tree,
+            env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tree.parent)},
+            check=True,
+        )
+
+
+def check_upstream(tree):
+    files = {p.relative_to(tree).as_posix(): p for p in tree.rglob("*") if p.is_file()}
+    result = hashlib.sha256()
+    for name, path in sorted(files.items()):
+        result.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    if result.hexdigest() != TREE_CHECKSUM:
+        raise SystemExit(
+            f"Upstream files differ from the pinned {RELEASE} tree. "
+            "Run this check with the original archive to see which files differ."
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", nargs="?", type=Path)
-    archive = parser.parse_args().archive or cached_archive()
-    if digest(archive) != CHECKSUM:
-        raise SystemExit(f"{archive} does not match the pinned crates.io checksum.")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("archive", nargs="?", type=Path)
+    inputs.add_argument(
+        "--from-tree", action="store_true", help="Reconstruct the upstream files without a Cargo cache."
+    )
+    args = parser.parse_args()
 
+    actual = set()
+    for path in VENDOR.rglob("*"):
+        if path.is_symlink():
+            raise SystemExit(f"Unexpected symlink in GPUI: {path}")
+        if path.is_file():
+            actual.add(path.relative_to(VENDOR).as_posix())
     with tempfile.TemporaryDirectory(prefix="check-gpui-") as temp:
         expected = Path(temp)
-        with tarfile.open(archive, "r:gz") as source:
-            for member in source.getmembers():
-                path = Path(member.name).relative_to(RELEASE)
-                if member.isfile():
-                    target = expected / path
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(source.extractfile(member).read())
-        for patch in PATCHES:
-            subprocess.run(
-                ["git", "apply", "--no-index", VENDOR / patch],
-                cwd=expected,
-                env={**os.environ, "GIT_CEILING_DIRECTORIES": str(expected.parent)},
-                check=True,
-            )
+        if args.from_tree:
+            for name in actual - {"PATCHES.md", *PATCHES}:
+                target = expected / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(VENDOR / name, target)
+            apply_patches(expected, reverse=True)
+        else:
+            archive = args.archive or cached_archive()
+            if digest(archive) != CHECKSUM:
+                raise SystemExit(f"{archive} does not match the pinned crates.io checksum.")
+            with tarfile.open(archive, "r:gz") as source:
+                for member in source.getmembers():
+                    path = Path(member.name).relative_to(RELEASE)
+                    if member.isfile():
+                        target = expected / path
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(source.extractfile(member).read())
+        check_upstream(expected)
+        apply_patches(expected)
         expected_files = {
             path.relative_to(expected).as_posix(): digest(path)
             for path in expected.rglob("*")
             if path.is_file()
         }
 
-    actual = {
-        path.relative_to(VENDOR).as_posix()
-        for path in VENDOR.rglob("*")
-        if path.is_file() or path.is_symlink()
-    }
     expected_paths = expected_files.keys() | {"PATCHES.md", *PATCHES}
     missing = expected_paths - actual
     extra = actual - expected_paths
     changed = {
         path for path, checksum in expected_files.items()
-        if path in actual and ((VENDOR / path).is_symlink() or digest(VENDOR / path) != checksum)
+        if path in actual and digest(VENDOR / path) != checksum
     }
     if missing or extra or changed:
         for label, paths in (("Missing", missing), ("Unexpected", extra), ("Changed", changed)):
             for path in sorted(paths):
                 print(f"{label}: {path}")
         raise SystemExit("Vendored GPUI differs from upstream plus the recorded patches.")
-    print(f"{RELEASE} matches its archive and recorded patches.")
+    print(f"{RELEASE} matches the pinned upstream files and recorded patches.")
 
 
 if __name__ == "__main__":

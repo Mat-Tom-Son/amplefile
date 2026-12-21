@@ -16,6 +16,8 @@ try {
   env.TMPDIR = scratch;
   const cargo = (...args) => execFileSync("cargo", args, { cwd: root, env, stdio: "inherit" });
   const locked = ["--locked", "--offline", "-j", "3"];
+  // GPUI comes from the checkout, so Cargo need not have cached its archive.
+  console.log(tool("python3", ["-I", "scripts/check-gpui-vendor.py", "--from-tree"], { env }));
   cargo("fmt", "--all", "--check");
   cargo("check", "--workspace", "--all-targets", ...locked);
   // Test recovery and moves across a real filesystem boundary. Never ask

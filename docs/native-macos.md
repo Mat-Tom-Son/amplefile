@@ -67,6 +67,8 @@ Quit from the Dock, logout, and Quit from the app use the same window save and E
 
 ## Evidence before a release
 
+The native Mac check reconstructs the pinned GPUI sources from the [documented patches](../vendor/gpui/PATCHES.md) in a temporary directory. It verifies the upstream tree, reapplies the patch set and compares the result with the checked-in files. This works without downloading a crate.
+
 The structural build runs [a Smart Search query](index-and-recall.md#native-encoder) through the bundled worker. It checks the CLI and Engine identity, Computer helper, model, attribution, signatures, architecture, lower OS bound and Finder folder declarations. It inspects every program’s library dependencies and search paths to catch links to the build machine. The packaged Engine parses its real ZIP with the same preflight used by the updater. The verifier compares the complete extracted ZIP and mounted DMG application against the verified bundle. The finalizer also checks the mounted DMG before signing or submitting it to Apple. A resumed build requires the same signing identity, team and secure timestamp policy. It also checks the manifest, installer metadata, sizes and digests. Keep the resulting smoke app separate from any signed builds.
 
 After the structural build, `npm run desktop:verify:installer:mac` tests the packaged frameworks and Mac bridge with independent, disposable, windowless fixture apps. It checks that a different ad hoc signature is rejected and that an identically signed copy can replace itself and relaunch. The latter requires identical content and is separate from the Rust version checks. The test removes its temporary helper registration, cache and fixture apps.

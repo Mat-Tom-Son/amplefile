@@ -180,3 +180,8 @@ follows patch dependencies.
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
+
+The native Mac check uses `--from-tree`. It reverses the patches in a
+temporary directory, compares every upstream path and file against the
+pinned tree digest, then reapplies the patches and verifies the result.
+The archive check verifies the same tree digest against the original crate.
