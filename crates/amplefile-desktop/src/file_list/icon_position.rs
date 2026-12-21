@@ -2,19 +2,22 @@
 //! The scroll handle stores a pixel offset. A row at that offset may
 //! contain completely different files after the next layout.
 use super::{FileBrowser, ViewMode, tokens};
-use gpui::{Pixels, px};
+use gpui::Pixels;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct IconAnchor {
     index: usize,
     /// Top of the row relative to the visible area. Negative for a clipped row.
-    top: f32,
+    top: Pixels,
 }
 
 impl IconAnchor {
     pub(super) fn first(index: usize) -> Self {
-        Self { index, top: 0. }
+        Self {
+            index,
+            top: Pixels::ZERO,
+        }
     }
 
     pub(super) fn index(self) -> usize {
@@ -41,7 +44,7 @@ impl IconAnchor {
             index
         } else if let Some(anchor) = previous
             && visible(anchor.index)
-            && (top(anchor.index) - px(anchor.top)).abs() < px(0.5)
+            && (top(anchor.index) - anchor.top).abs() < tokens::HAIRLINE
         {
             // Repeated changes must not round the first file down to a
             // different row each time a pane opens or the window resizes.
@@ -52,16 +55,16 @@ impl IconAnchor {
         };
         Some(Self {
             index,
-            top: top(index).into(),
+            top: top(index),
         })
     }
 
     fn offset(self, columns: usize, count: usize) -> Option<Pixels> {
-        if self.index >= count || columns == 0 || !self.top.is_finite() {
+        if self.index >= count || columns == 0 || !f32::from(self.top).is_finite() {
             return None;
         }
         let stride = tokens::FILE_TILE_STRIDE;
-        let offset = px(self.top) - stride * (self.index / columns);
+        let offset = self.top - stride * (self.index / columns);
         // GPUI clamps the far edge to the actual viewport at prepaint.
         Some(offset.clamp(-(stride * count.div_ceil(columns)), Pixels::ZERO))
     }
@@ -119,12 +122,12 @@ mod tests {
     #[test]
     fn keep_the_selected_photo_at_the_same_height_when_the_panel_folds() {
         let anchor =
-            IconAnchor::capture(5, 847, Some(327), -(ROW * 63_usize), px(664.), None).unwrap();
+            IconAnchor::capture(5, 847, Some(327), -(ROW * 63_usize), ROW * 5_usize, None).unwrap();
         assert_eq!(anchor.index, 327);
         let y = anchor.offset(7, 847).unwrap();
         assert_eq!(y, -(ROW * 44_usize));
         assert_eq!(
-            IconAnchor::capture(7, 847, Some(327), y, px(664.), None),
+            IconAnchor::capture(7, 847, Some(327), y, ROW * 5_usize, None),
             Some(anchor)
         );
         assert_eq!(anchor.offset(5, 847), Some(-(ROW * 63_usize)));
@@ -132,39 +135,41 @@ mod tests {
 
     #[test]
     fn remember_the_same_clipped_file_across_many_widths_and_follow_manual_scroll() {
-        let start = -(ROW * 63_usize) - px(26.5);
-        let anchor = IconAnchor::capture(5, 847, Some(3), start, px(664.), None).unwrap();
+        let clipped = ROW / 4.;
+        let start = -(ROW * 63_usize) - clipped;
+        let anchor = IconAnchor::capture(5, 847, Some(3), start, ROW * 5_usize, None).unwrap();
         assert_eq!(
             anchor,
             IconAnchor {
                 index: 315,
-                top: -26.5
+                top: -clipped
             }
         );
         for width in [7, 4, 2, 6, 3, 1, 5] {
             let y = anchor.offset(width, 847).unwrap();
             assert_eq!(
-                IconAnchor::capture(width, 847, None, y, px(664.), Some(anchor)),
+                IconAnchor::capture(width, 847, None, y, ROW * 5_usize, Some(anchor)),
                 Some(anchor)
             );
         }
         let later =
-            IconAnchor::capture(5, 847, Some(846), start - ROW, px(664.), Some(anchor)).unwrap();
+            IconAnchor::capture(5, 847, Some(846), start - ROW, ROW * 5_usize, Some(anchor))
+                .unwrap();
         assert_eq!(later.index, 320);
-        assert_eq!(later.top, -26.5);
+        assert_eq!(later.top, -clipped);
     }
 
     #[test]
     fn honor_the_visible_edges_and_ignore_empty_or_stale_saved_anchors() {
-        assert!(IconAnchor::capture(5, 0, None, px(0.), px(664.), None).is_none());
-        assert!(IconAnchor::capture(0, 10, None, px(0.), px(664.), None).is_none());
+        assert!(IconAnchor::capture(5, 0, None, Pixels::ZERO, ROW * 5_usize, None).is_none());
+        assert!(IconAnchor::capture(0, 10, None, Pixels::ZERO, ROW * 5_usize, None).is_none());
         let anchor = IconAnchor::capture(3, 10, Some(9), -ROW, ROW * 2_usize, None).unwrap();
         assert_eq!(anchor.index, 3); // selected row starts just below the viewport
         assert_eq!(anchor.offset(4, 3), None);
         assert_eq!(
             IconAnchor {
                 index: 1,
-                top: f32::INFINITY
+                top: f32::INFINITY.into()
             }
             .offset(1, 4),
             None
