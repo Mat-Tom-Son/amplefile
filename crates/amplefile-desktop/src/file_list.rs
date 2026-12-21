@@ -467,7 +467,7 @@ impl FileManager {
             area = area.child(self.header(window, cx));
         }
         let mut list = column()
-            .key_context("Files")
+            .key_context(file_actions::list_context(self.nav.special))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
@@ -552,7 +552,7 @@ impl FileManager {
             });
         #[cfg(target_os = "macos")]
         {
-            list = crate::mac_menu::file_edits(list, &self.focus);
+            list = crate::mac_menu::file_edits(list, &self.focus, self.nav.special);
         }
         if self.nav.special.is_none() && !self.nav.unavailable {
             if drop_feedback {
@@ -1003,6 +1003,16 @@ impl FileBrowser {
 }
 
 impl FileManager {
+    pub(super) fn file_action_row(&self) -> Option<usize> {
+        if self.nav.special == Some(SpecialPlace::Recents) {
+            self.browser
+                .entries
+                .selected_cursor(&self.browser.selected, self.browser.cursor)
+        } else {
+            self.browser.cursor
+        }
+    }
+
     pub(crate) fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.browser.entries.get(index) else {
             return;

@@ -1110,14 +1110,13 @@ impl Render for FileManager {
             .on_action(cx.listener(|this, _: &Up, w, cx| {
                 if this.nav.special.is_some() {
                     if let Some(path) = this
-                        .browser
-                        .cursor
+                        .file_action_row()
                         .and_then(|i| this.browser.entries.get(i))
                         .map(|e| e.path.clone())
                         && let Some(parent) = path.parent()
                     {
+                        this.nav.reveal_on_load = Some(path.clone());
                         this.go(parent.to_path_buf(), w, cx);
-                        this.browser.selected.insert(path);
                     }
                     return;
                 }
@@ -1139,7 +1138,7 @@ impl Render for FileManager {
                 this.select(len.saturating_sub(1), false, false, w, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenSelection, w, cx| {
-                if let Some(i) = this.browser.cursor {
+                if let Some(i) = this.file_action_row() {
                     this.open_entry(i, w, cx)
                 }
             }))

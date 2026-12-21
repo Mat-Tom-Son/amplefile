@@ -73,7 +73,10 @@ other surface.
   window. **Recents** sits at the top: files changed in the last 30 days
   across the Connected Folders and the top of Desktop, Documents, and
   Downloads, newest first, with where each lives; Return opens one and ⌘↑
-  shows it in its folder. **Trash** follows it (see **Trash**). Then
+  shows it in its folder. Copy and dragging to another folder both make
+  copies. To rename, move, duplicate or delete a file, show it in its folder
+  first. Recents cannot receive a paste or drop. **Trash** follows it (see
+  **Trash**). Then
   **Standard Folders** (Desktop, Documents,
   Downloads, Pictures, the home folder by the account's name, and iCloud
   Drive), then **Connected Folders**, each drawn as a folder in its own color

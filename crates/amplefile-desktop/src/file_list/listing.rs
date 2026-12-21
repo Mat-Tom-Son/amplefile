@@ -58,6 +58,22 @@ impl Listing {
         self.by_path.get(path).copied()
     }
 
+    // Cmd-click can leave the keyboard cursor on the item just removed.
+    // A sole remaining selection is unambiguous even if it lost the cursor.
+    pub(crate) fn selected_cursor(
+        &self,
+        selection: &BTreeSet<PathBuf>,
+        cursor: Option<usize>,
+    ) -> Option<usize> {
+        if selection.len() == 1 {
+            return self.index(selection.first()?);
+        }
+        cursor.filter(|&index| {
+            self.get(index)
+                .is_some_and(|row| selection.contains(&row.path))
+        })
+    }
+
     pub(crate) fn link_label(&self, path: &Path) -> Option<&str> {
         self.links.get(path).map(String::as_str)
     }
@@ -232,6 +248,18 @@ mod tests {
             size_bytes: Some(bytes),
             modified: None,
         }
+    }
+
+    #[test]
+    fn recents_opens_only_a_selected_file_after_toggling_rows() {
+        let rows = Listing::new(vec![entry("one", 1), entry("two", 2), entry("three", 3)]);
+        let mut selected = BTreeSet::from([rows[1].path.clone(), rows[2].path.clone()]);
+        assert_eq!(rows.selected_cursor(&selected, Some(2)), Some(2));
+        assert_eq!(rows.selected_cursor(&selected, Some(0)), None);
+        selected.remove(&rows[2].path);
+        assert_eq!(rows.selected_cursor(&selected, Some(2)), Some(1));
+        selected.clear();
+        assert_eq!(rows.selected_cursor(&selected, Some(1)), None);
     }
 
     #[test]

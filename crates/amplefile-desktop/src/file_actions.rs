@@ -17,6 +17,7 @@ actions!(
         RedoFile,
         NewFolder,
         RenameFile,
+        OpenRecent,
         CopyFiles,
         CutFiles,
         PasteFiles,
@@ -33,23 +34,61 @@ pub fn bind(cx: &mut App) {
     } else {
         "ctrl"
     };
-    cx.bind_keys([
-        KeyBinding::new(&format!("{cmd}-z"), UndoFile, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-shift-z"), RedoFile, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-d"), DuplicateFiles, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-c"), CopyFiles, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-x"), CutFiles, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-v"), PasteFiles, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-alt-v"), MoveClipboard, Some("Files")),
-        KeyBinding::new(&format!("{cmd}-backspace"), TrashFiles, Some("Files")),
+    cx.bind_keys(list_bindings(cmd));
+}
+
+// Navigation and Quick Look work in Recents. Its rows can come from unrelated
+// folders, so only a real folder list gets the file-changing shortcuts.
+pub(super) fn list_context(special: Option<SpecialPlace>) -> &'static str {
+    match special {
+        None => "Files FolderContents",
+        Some(SpecialPlace::Recents) => "Files Recents",
+        Some(SpecialPlace::Trash) => "Files Trash",
+    }
+}
+
+fn list_bindings(cmd: &str) -> Vec<KeyBinding> {
+    let folder = Some("FolderContents");
+    vec![
+        KeyBinding::new("enter", RenameFile, folder),
+        KeyBinding::new("enter", OpenRecent, Some("Recents")),
+        KeyBinding::new(&format!("{cmd}-down"), OpenSelection, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-up"), Up, Some("Files")),
+        KeyBinding::new("escape", ClearSelection, Some("Files")),
+        KeyBinding::new(&format!("{cmd}-z"), UndoFile, folder),
+        KeyBinding::new(&format!("{cmd}-shift-z"), RedoFile, folder),
+        KeyBinding::new(&format!("{cmd}-d"), DuplicateFiles, folder),
+        KeyBinding::new(
+            &format!("{cmd}-c"),
+            CopyFiles,
+            Some("FolderContents || Recents"),
+        ),
+        KeyBinding::new(&format!("{cmd}-x"), CutFiles, folder),
+        KeyBinding::new(&format!("{cmd}-v"), PasteFiles, folder),
+        KeyBinding::new(&format!("{cmd}-alt-v"), MoveClipboard, folder),
+        KeyBinding::new(&format!("{cmd}-backspace"), TrashFiles, folder),
         KeyBinding::new("delete", crate::trash::DeleteFromTrash, Some("Trash")),
         KeyBinding::new(
             &format!("{cmd}-backspace"),
             crate::trash::DeleteFromTrash,
             Some("Trash"),
         ),
-    ]);
+    ]
 }
+
+// The listing resolves aliases. Use the listed paths, and never treat the
+// first row's parent as a destination for rows from other folders.
+pub(super) fn selection_parent(special: Option<SpecialPlace>, paths: &[PathBuf]) -> Option<&Path> {
+    if special.is_some() {
+        return None;
+    }
+    let parent = paths.first()?.parent()?;
+    paths
+        .iter()
+        .all(|p| p.parent() == Some(parent))
+        .then_some(parent)
+}
+
 pub enum NameAction {
     NewConnectedFolder,
     Create { parent: PathBuf },
@@ -144,7 +183,7 @@ impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
         if self.browser.name_editor.busy
             || ((self.nav.special.is_some() || self.nav.unavailable)
-                && matches!(action, NameAction::Create { .. }))
+                && !matches!(action, NameAction::NewConnectedFolder))
             || crate::dialog::active(w, cx)
         {
             return;
@@ -539,7 +578,13 @@ impl FileManager {
         cx.notify()
     }
     pub fn transfer(&mut self, paths: Vec<PathBuf>, cut: bool, cx: &mut Context<Self>) {
-        if paths.is_empty() {
+        if paths.is_empty()
+            || self.nav.is_trash()
+            || cut && selection_parent(self.nav.special, &paths).is_none()
+            || paths
+                .iter()
+                .any(|path| self.browser.entries.index(path).is_none())
+        {
             return;
         }
         if let Err(e) = crate::file_clipboard::write(paths, cut, cx) {
@@ -588,7 +633,8 @@ impl FileManager {
     }
 
     pub(super) fn duplicate(&mut self, sources: Vec<PathBuf>, w: &Window, cx: &mut Context<Self>) {
-        if let Some(destination) = sources.first().and_then(|s| s.parent()).map(Path::to_owned) {
+        if let Some(destination) = selection_parent(self.nav.special, &sources).map(Path::to_owned)
+        {
             self.window_action(
                 WindowAction::Paste {
                     sources,
@@ -638,6 +684,13 @@ impl FileManager {
             self.name(NameAction::Rename(path.clone()), w, cx)
         }
     }
+    fn clear_file_selection(&mut self, cx: &mut Context<Self>) {
+        self.browser.selected.clear();
+        self.browser.anchor = None;
+        self.browser.cursor = None;
+        self.refresh_item_info(cx);
+        cx.notify();
+    }
     pub fn bind_file_actions(&self, div: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         if self.nav.is_trash() {
             return div
@@ -649,20 +702,27 @@ impl FileManager {
                     cx.notify();
                 }));
         }
+        let div = div.on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
+            this.transfer(this.browser.selected.iter().cloned().collect(), false, cx)
+        }));
+        // A native menu can dispatch an action without its keyboard binding.
+        // Keep the same boundary here, including for a single recent file.
+        if self.nav.special == Some(SpecialPlace::Recents) {
+            return div
+                .on_action(cx.listener(|this, _: &OpenRecent, w, cx| {
+                    if let Some(index) = this.file_action_row() {
+                        this.open_entry(index, w, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                    this.clear_file_selection(cx);
+                }));
+        }
         div.on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
             .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
             .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
             .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
-                if this.nav.special == Some(SpecialPlace::Recents) {
-                    if let Some(index) = this.browser.cursor {
-                        this.open_entry(index, w, cx);
-                    }
-                } else {
-                    this.rename_selected(w, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
-                this.transfer(this.browser.selected.iter().cloned().collect(), false, cx)
+                this.rename_selected(w, cx);
             }))
             .on_action(cx.listener(|this, _: &CutFiles, _, cx| {
                 this.transfer(this.browser.selected.iter().cloned().collect(), true, cx)
@@ -673,11 +733,7 @@ impl FileManager {
             .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
                 if !this.browser.selected.is_empty() {
-                    this.browser.selected.clear();
-                    this.browser.anchor = None;
-                    this.browser.cursor = None;
-                    this.refresh_item_info(cx);
-                    cx.notify();
+                    this.clear_file_selection(cx);
                 } else if crate::file_clipboard::has_cut(cx)
                     && this
                         .browser
@@ -695,6 +751,79 @@ impl FileManager {
                 this.request_trash(this.browser.selected.iter().cloned().collect(), w, cx)
             }))
             .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use gpui::{Action, KeyContext, Keymap, Keystroke};
+
+    #[test]
+    fn recents_keeps_navigation_but_never_dispatches_folder_edits() {
+        let recents = Some(SpecialPlace::Recents);
+        let trash = Some(SpecialPlace::Trash);
+        for cmd in ["cmd", "ctrl"] {
+            let map = Keymap::new(list_bindings(cmd));
+            let check = |place, key: &str, expected: Option<&dyn Action>| {
+                let input = Keystroke::parse(key).unwrap();
+                let context = KeyContext::parse(list_context(place)).unwrap();
+                let (matches, pending) = map.bindings_for_input(&[input], &[context]);
+                assert!(!pending, "{key}");
+                if let Some(action) = expected {
+                    assert_eq!(matches.len(), 1, "{key}");
+                    assert!(matches[0].action().partial_eq(action), "{key}");
+                } else {
+                    assert!(matches.is_empty(), "{key}");
+                }
+            };
+            check(recents, "enter", Some(&OpenRecent));
+            check(recents, "escape", Some(&ClearSelection));
+            check(recents, &format!("{cmd}-down"), Some(&OpenSelection));
+            check(recents, &format!("{cmd}-up"), Some(&Up));
+            check(None, "enter", Some(&RenameFile));
+            check(recents, "delete", None);
+            check(trash, "delete", Some(&crate::trash::DeleteFromTrash));
+            check(recents, &format!("{cmd}-c"), Some(&CopyFiles));
+            check(None, &format!("{cmd}-c"), Some(&CopyFiles));
+            check(trash, &format!("{cmd}-c"), None);
+            let edits: [(&str, &dyn Action); 7] = [
+                ("z", &UndoFile),
+                ("shift-z", &RedoFile),
+                ("x", &CutFiles),
+                ("v", &PasteFiles),
+                ("alt-v", &MoveClipboard),
+                ("d", &DuplicateFiles),
+                ("backspace", &TrashFiles),
+            ];
+            for (key, action) in edits {
+                let key = format!("{cmd}-{key}");
+                check(None, &key, Some(action));
+                check(recents, &key, None);
+            }
+            check(
+                trash,
+                &format!("{cmd}-backspace"),
+                Some(&crate::trash::DeleteFromTrash),
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_folder_selection_has_one_parent_for_file_actions() {
+        let paths = [PathBuf::from("/A/one"), PathBuf::from("/A/two")];
+        assert_eq!(selection_parent(None, &paths), Some(Path::new("/A")));
+        assert_eq!(selection_parent(None, &[]), None);
+        for place in [SpecialPlace::Recents, SpecialPlace::Trash] {
+            assert_eq!(selection_parent(Some(place), &paths[..1]), None);
+            assert_eq!(selection_parent(Some(place), &paths), None);
+        }
+        let mut mixed = [PathBuf::from("/A/one"), PathBuf::from("/B/two")];
+        for _ in 0..2 {
+            assert_eq!(selection_parent(Some(SpecialPlace::Recents), &mixed), None);
+            assert_eq!(selection_parent(None, &mixed), None);
+            mixed.reverse();
+        }
     }
 }
 

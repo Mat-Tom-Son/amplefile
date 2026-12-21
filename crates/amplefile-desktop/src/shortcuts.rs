@@ -16,6 +16,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
         ("Files", "Select every item.", &SelectAll),
         ("Files", PREVIEW, &preview::PreviewFile),
         ("Files", "Open the selected item.", &OpenSelection),
+        ("Files", "Open the selected file in Recents.", &OpenRecent),
         ("Files", "Go to the enclosing folder.", &Up),
         ("Files", "Go back.", &Back),
         ("Files", "Go forward.", &Forward),

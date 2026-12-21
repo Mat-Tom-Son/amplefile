@@ -191,13 +191,19 @@ impl FileManager {
 pub struct Dragged {
     path: PathBuf,
     manager: WeakEntity<FileManager>,
+    origin: Option<SpecialPlace>,
     files: std::rc::Rc<std::cell::RefCell<Vec<PathBuf>>>,
 }
 impl Dragged {
-    pub fn from_row(path: PathBuf, manager: WeakEntity<FileManager>) -> Self {
+    pub fn from_row(
+        path: PathBuf,
+        manager: WeakEntity<FileManager>,
+        origin: Option<SpecialPlace>,
+    ) -> Self {
         Self {
             path,
             manager,
+            origin,
             files: Default::default(),
         }
     }
@@ -236,6 +242,12 @@ impl Dragged {
         self.files.replace(paths);
         cx.new(|_| DragLabel(label))
     }
+    // A drag can cross windows and tabs. A Recents export stays a copy
+    // even if the source view navigates to a folder during the drag.
+    pub(super) fn move_on_drop(&self) -> bool {
+        crate::file_actions::selection_parent(self.origin, &self.files.borrow()).is_some()
+    }
+
     pub(super) fn paths(&self) -> Vec<PathBuf> {
         self.files.borrow().clone()
     }
@@ -281,7 +293,13 @@ pub fn destination<E: gpui::InteractiveElement>(
     element
         .on_drop(cx.listener(move |this, drag: &Dragged, w, cx| {
             cx.stop_propagation();
-            this.review_transfer(drag.paths(), destination.clone(), true, w, cx)
+            this.review_transfer(
+                drag.paths(),
+                destination.clone(),
+                drag.move_on_drop(),
+                w,
+                cx,
+            )
         }))
         .on_drop(
             cx.listener(move |this, paths: &gpui::ExternalPaths, w, cx| {

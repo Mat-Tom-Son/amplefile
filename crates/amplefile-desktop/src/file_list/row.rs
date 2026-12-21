@@ -252,7 +252,11 @@ impl FileManager {
                     r.child(worker_change_dot(&file.path, selected && focused))
                 });
             if draggable {
-                let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
+                let drag = crate::transfers::Dragged::from_row(
+                    file.path.clone(),
+                    cx.weak_entity(),
+                    self.nav.special,
+                );
                 name = name.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
             }
             out = out.child(table_cell(
@@ -287,10 +291,14 @@ impl FileManager {
             }
         }
         if (grid || self.nav.special.is_some()) && draggable {
-            let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
+            let drag = crate::transfers::Dragged::from_row(
+                file.path.clone(),
+                cx.weak_entity(),
+                self.nav.special,
+            );
             out = out.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
         }
-        if folder {
+        if folder && self.nav.special.is_none() {
             out = crate::transfers::destination(
                 out.when(grid && layout.drop_feedback, |out| {
                     out.transition_feedback(110, None)

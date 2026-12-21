@@ -134,6 +134,9 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         use Command::*;
+        if self.nav.special.is_some() {
+            return;
+        }
         match command {
             Open if target
                 .symlink_metadata()

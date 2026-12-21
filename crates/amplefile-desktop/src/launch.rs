@@ -344,9 +344,6 @@ pub(super) fn run() {
             KeyBinding::new("shift-up", ExtendUp, Some("Files")),
             KeyBinding::new("home", FirstRow, Some("Files")),
             KeyBinding::new("end", LastRow, Some("Files")),
-            KeyBinding::new(&format!("{cmd}-down"), OpenSelection, Some("Files")),
-            KeyBinding::new("enter", file_actions::RenameFile, Some("Files")),
-            KeyBinding::new(&format!("{cmd}-up"), Up, Some("Files")),
             KeyBinding::new(&format!("{cmd}-["), Back, None),
             KeyBinding::new(&format!("{cmd}-]"), Forward, None),
             KeyBinding::new(&format!("{cmd}-shift-g"), GoToFolder, None),
@@ -355,7 +352,6 @@ pub(super) fn run() {
             KeyBinding::new(&format!("{cmd}-."), StopWorker, None),
             KeyBinding::new(&format!("{cmd}-i"), GetInfo, None),
             KeyBinding::new(&format!("{cmd}-/"), settings::ShowShortcuts, None),
-            KeyBinding::new("escape", ClearSelection, Some("Files")),
             KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
             KeyBinding::new(
                 if cfg!(target_os = "macos") {

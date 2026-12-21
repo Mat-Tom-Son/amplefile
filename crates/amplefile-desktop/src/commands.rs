@@ -78,8 +78,21 @@ impl FileManager {
         self.place_action(PlaceAction::Terminal, path, window, cx);
     }
     pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        if self.nav.is_trash() {
-            return ui;
+        if let Some(place) = self.nav.special {
+            // Neither special view has a current folder. The retained path is
+            // navigation history, never the implicit target of a menu action.
+            return ui.when(
+                place == SpecialPlace::Recents
+                    && !self.search.has_query
+                    && self.browser.single_selected_entry().is_some(),
+                |ui| {
+                    ui.on_action(cx.listener(|this, _: &Reveal, _, cx| {
+                        if let Some(entry) = this.browser.single_selected_entry() {
+                            cx.reveal_path(&entry.path);
+                        }
+                    }))
+                },
+            );
         }
         ui.on_action(cx.listener(|this, _: &OpenInNewTab, w, cx| {
             this.place_action(PlaceAction::NewTab, this.selected_path(), w, cx)

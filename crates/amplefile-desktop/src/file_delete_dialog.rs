@@ -28,7 +28,7 @@ impl FileManager {
                 .iter()
                 .any(|folder| folder.root == *path)
         });
-        if paths.is_empty() {
+        if crate::file_actions::selection_parent(self.nav.special, &paths).is_none() {
             return;
         }
         let action = WindowAction::Trash {

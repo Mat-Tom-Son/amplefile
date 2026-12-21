@@ -71,13 +71,17 @@ fn in_list<A: Action, F: Action>(
     }
 }
 
-pub(super) fn file_edits(list: Div, focus: &FocusHandle) -> Div {
+pub(super) fn file_edits(list: Div, focus: &FocusHandle, special: Option<SpecialPlace>) -> Div {
+    let list = list
+        .on_action(in_list::<input::Copy, _>(focus, file_actions::CopyFiles))
+        .on_action(in_list::<input::SelectAll, _>(focus, SelectAll));
+    if special.is_some() {
+        return list;
+    }
     list.on_action(in_list::<input::Undo, _>(focus, file_actions::UndoFile))
         .on_action(in_list::<input::Redo, _>(focus, file_actions::RedoFile))
         .on_action(in_list::<input::Cut, _>(focus, file_actions::CutFiles))
-        .on_action(in_list::<input::Copy, _>(focus, file_actions::CopyFiles))
         .on_action(in_list::<input::Paste, _>(focus, file_actions::PasteFiles))
-        .on_action(in_list::<input::SelectAll, _>(focus, SelectAll))
         .on_action(in_list::<DuplicateSelection, _>(
             focus,
             file_actions::DuplicateFiles,

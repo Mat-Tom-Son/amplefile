@@ -59,7 +59,7 @@ impl FileManager {
         let ui = crate::appearance::file_ui();
         let mut list = column()
             .id("trash-contents")
-            .key_context("Files Trash")
+            .key_context(crate::file_actions::list_context(self.nav.special))
             .track_focus(&self.focus)
             .flex_1()
             .min_h_0()

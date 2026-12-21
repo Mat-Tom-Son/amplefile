@@ -16,6 +16,18 @@ impl Render for FolderTabStrip {
     }
 }
 
+impl Tab {
+    fn accepts_file_drop(&self, cx: &App) -> bool {
+        self.view.as_ref().map_or_else(
+            || self.saved.special().is_none(),
+            |view| {
+                let nav = &view.read(cx).nav;
+                nav.special.is_none() && !nav.unavailable
+            },
+        )
+    }
+}
+
 impl FileTabs {
     fn move_tab(&mut self, dragged: u64, target: u64, side: DropSide, cx: &mut Context<Self>) {
         let (Some(from), Some(over)) = (self.index_of(dragged), self.index_of(target)) else {
@@ -64,11 +76,7 @@ impl FileTabs {
         let Some(tab) = self.index_of(tab_id).and_then(|index| self.tabs.get(index)) else {
             return;
         };
-        let special = tab
-            .view
-            .as_ref()
-            .map_or_else(|| tab.saved.special(), |view| view.read(cx).nav.special);
-        if special.is_none()
+        if tab.accepts_file_drop(cx)
             && let Some(view) = self.front_view()
         {
             let destination = tab.path(cx);
@@ -160,6 +168,7 @@ impl FileTabs {
                     .sum::<f32>();
             for (i, (tab, label)) in self.tabs.iter_mut().zip(&self.labels).enumerate() {
                 let tab_id = tab.id;
+                let accepts_file_drop = tab.accepts_file_drop(cx);
                 let entry = &mut tab.entry;
                 for exit in self
                     .closing_tabs
@@ -306,19 +315,22 @@ impl FileTabs {
                             tabs.open_tab_menu(tab_id, event.position, w, cx);
                         }),
                     );
-                let tab = tab
-                    .on_drop(
-                        cx.listener(move |tabs, drag: &crate::transfers::Dragged, w, cx| {
+                // AppKit reports acceptance from registered drop types.
+                // A special tab accepts tab reordering, never a file transfer.
+                let tab = tab.when(accepts_file_drop, |tab| {
+                    tab.on_drop(cx.listener(
+                        move |tabs, drag: &crate::transfers::Dragged, w, cx| {
                             cx.stop_propagation();
-                            tabs.transfer_to_tab(tab_id, drag.paths(), true, w, cx);
-                        }),
-                    )
-                    .on_drop(
-                        cx.listener(move |tabs, paths: &gpui::ExternalPaths, w, cx| {
+                            tabs.transfer_to_tab(tab_id, drag.paths(), drag.move_on_drop(), w, cx);
+                        },
+                    ))
+                    .on_drop(cx.listener(
+                        move |tabs, paths: &gpui::ExternalPaths, w, cx| {
                             cx.stop_propagation();
                             tabs.transfer_to_tab(tab_id, paths.paths().to_vec(), false, w, cx);
-                        }),
-                    );
+                        },
+                    ))
+                });
                 let tab = Description::new(("folder-tab-control", tab_id), Role::Tab, name)
                     .identified_by(crate::accessibility::id((owner, "folder-tab", tab_id)))
                     .properties(|node| {
