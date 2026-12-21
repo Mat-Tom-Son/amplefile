@@ -122,8 +122,14 @@ impl Staged {
             }
         } else {
             let pin = fs::fstat(&dest.dir)?;
-            stage.copy_and_sync(|sync| {
+            let watch = dest
+                .path
+                .parent()
+                .filter(|_| !generated)
+                .map(|base| (state, base));
+            stage.copy_and_sync(watch, |stage, sync, witness| {
                 let policy = CopyPolicy {
+                    witness,
                     sync,
                     source_owner: src.scope.as_ref(),
                     allow_top_link: true,

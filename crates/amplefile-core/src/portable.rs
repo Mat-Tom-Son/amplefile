@@ -1,6 +1,6 @@
 use rustix::fs::{self, Mode, OFlags};
 mod file_sync;
-pub(crate) use file_sync::FileSync;
+pub(crate) use file_sync::{FileSync, local_apfs};
 use std::{
     ffi::{CStr, OsStr},
     fs::File,

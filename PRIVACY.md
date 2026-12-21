@@ -31,6 +31,15 @@ own application support profile. The CLI talks to the Engine over a local Unix
 socket. Image Provider keys use the Mac Keychain. The Electron browser and
 secure storage details below apply to the Electron app.
 
+If a separate APFS drive disappears during an ordinary copy, the Engine may
+leave an unfinished copy in a hidden folder on that drive. It keeps a
+[local cleanup record](docs/native-rust.md) in `native-interrupted-copies/`
+in the app profile. This includes the destination folder path, identifiers,
+a random marker for the hidden folder, the time, an item count and a digest
+of file identities and change times. The record contains no file contents.
+The Engine removes it after verified cleanup. An offline drive or changes
+to the unfinished copy can leave the record in place.
+
 PDF previews run in an isolated local process. For large files on a compatible
 volume the renderer makes a copy-on-write snapshot in a private temporary
 directory and unlinks it before decoding. Otherwise it reads a bounded copy

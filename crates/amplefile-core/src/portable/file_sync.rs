@@ -40,12 +40,27 @@ impl FileSync {
     }
 
     pub(crate) fn entry(&self, file: &File) -> io::Result<()> {
+        self.observe_entry(file, |_| {})
+    }
+
+    /// Reuse the device check to witness the last metadata written to this
+    /// object. A successful APFS batch cannot silently skip an observation.
+    pub(crate) fn observe_entry(
+        &self,
+        file: &File,
+        observe: impl FnOnce(&fs::Stat),
+    ) -> io::Result<()> {
+        #[cfg(not(target_os = "macos"))]
+        let _ = observe;
         #[cfg(target_os = "macos")]
         if let Some(expected) = self.batch_device {
-            if device(&fs::fstat(file)?) != expected {
+            let info = fs::fstat(file)?;
+            if device(&info) != expected {
                 return Err(invalid("A staged file crossed onto another volume."));
             }
-            return Ok(fs::fsync(file)?);
+            fs::fsync(file)?;
+            observe(&info);
+            return Ok(());
         }
         file.sync_all()
     }
@@ -65,8 +80,13 @@ impl FileSync {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn local_apfs(_dir: &OwnedFd) -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
-fn local_apfs(dir: &OwnedFd) -> bool {
+pub(crate) fn local_apfs(dir: &OwnedFd) -> bool {
     const MNT_LOCAL: u32 = 0x0000_1000; // Darwin <sys/mount.h>
     fs::fstatfs(dir).is_ok_and(|v| v.f_flags & MNT_LOCAL != 0 && is_apfs(&v))
 }

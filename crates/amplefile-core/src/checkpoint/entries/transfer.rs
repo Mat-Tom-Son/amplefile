@@ -394,6 +394,7 @@ pub(super) fn prepare_verified_copy_with_progress(
     let original = fingerprint(src, s)?;
     let outroot = fs::fstat(dst)?;
     let policy = CopyPolicy {
+        witness: None,
         sync: &FileSync::EACH_ENTRY,
         source_owner: None,
         allow_top_link: true,

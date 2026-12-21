@@ -134,6 +134,8 @@ pub use checkpoint::entries::{
 };
 
 pub use checkpoint::entries::recover_archive_work;
+#[cfg(target_os = "macos")]
+pub use checkpoint::entries::recover_interrupted_copies;
 
 pub use checkpoint::smart_search::{
     SmartSearchMode, configure_smart_search, set_smart_search_master, smart_search_master_enabled,

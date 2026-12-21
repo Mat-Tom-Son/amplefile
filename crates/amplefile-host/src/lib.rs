@@ -986,6 +986,10 @@ fn serve_with_owner(
     endpoint.publish(&state)?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
+    #[cfg(target_os = "macos")]
+    if let Err(error) = amplefile_core::recover_interrupted_copies(root) {
+        eprintln!("Could not inspect interrupted copies: {error}");
+    }
     for item in amplefile_core::recover_pending_transfers(root)? {
         if item.status == "held" {
             eprintln!(

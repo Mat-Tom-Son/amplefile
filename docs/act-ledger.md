@@ -278,6 +278,11 @@ uncovered content, protects nested Connected Folders and excluded
 descendants, and reserves affected work against concurrent launches and
 ownership changes.
 
+The Mac Engine can clean up an unpublished copy after a destination drive
+returns. This only applies to private staging it can still identify and
+verify. It leaves the failed receipt unchanged. Trying the copy again
+requires a new request id.
+
 #### Moves between places
 
 The window handles **New Folder with Selection** as an ordinary file-window

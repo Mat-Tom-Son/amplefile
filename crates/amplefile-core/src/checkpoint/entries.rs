@@ -10,6 +10,9 @@ use std::{
 use xattr::FileExt;
 
 mod copy_sync;
+mod interrupted;
+#[cfg(target_os = "macos")]
+pub use interrupted::recover_interrupted_copies;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -216,6 +219,14 @@ impl Stage {
         Ok(())
     }
 
+    fn discard(&self) -> crate::CoreResult<()> {
+        self.verify_location()?;
+        clear_stage(&self.dir)?;
+        self.verify_location()?;
+        fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR)?;
+        Ok(())
+    }
+
     pub(crate) fn sync_parent(&self) -> crate::CoreResult<()> {
         fs::fsync(&self.parent)?;
         Ok(())
@@ -223,16 +234,8 @@ impl Stage {
 }
 impl Drop for Stage {
     fn drop(&mut self) {
-        if self.preserve {
-            return;
-        }
-        if self.verify_location().is_err()
-            || clear_stage(&self.dir).is_err()
-            || self.verify_location().is_err()
-        {
-            return;
-        }
-        if fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR).is_ok()
+        if !self.preserve
+            && self.discard().is_ok()
             && let Some((store, record)) = &self.cleanup_note
             && fs::fsync(&self.parent).is_ok()
         {
@@ -304,9 +307,16 @@ fn copy_metadata(source: &File, dest: &File, policy: &CopyPolicy<'_>) -> crate::
             .set_accessed(info.accessed()?)
             .set_modified(info.modified()?),
     )?;
-    Ok(policy.sync.entry(dest)?)
+    Ok(policy.sync.observe_entry(dest, |info| {
+        if let Some(witness) = policy.witness
+            && DiskType::from_raw_mode(info.st_mode) == DiskType::RegularFile
+        {
+            witness.complete(info);
+        }
+    })?)
 }
 struct CopyPolicy<'a> {
+    witness: Option<&'a interrupted::Witness>,
     sync: &'a FileSync,
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
@@ -349,6 +359,9 @@ fn copy_tree(
         DiskType::Symlink if !top || policy.allow_top_link => {
             let target = fs::readlinkat(source, src, Vec::new())?;
             fs::symlinkat(target.as_c_str(), dest, name)?;
+            if let Some(witness) = policy.witness {
+                witness.link(dest, name);
+            }
             if policy.preserve_whole_tree {
                 #[cfg(target_os = "linux")]
                 {
@@ -405,6 +418,9 @@ fn copy_tree(
                 OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o600),
             )?);
+            if let Some(witness) = policy.witness {
+                witness.writing(&output);
+            }
             let mut input_bytes = (&mut input).take(before.len().saturating_add(1));
             let count = if let Some(progress) = policy.progress {
                 let mut count = 0;
@@ -448,6 +464,9 @@ fn copy_tree(
             }
             fs::mkdirat(dest, name, Mode::from_raw_mode(0o700))?;
             let output = real_child(dest, name)?;
+            if let Some(witness) = policy.witness {
+                witness.directory(&output);
+            }
             for entry in fs::Dir::read_from(&input)? {
                 let entry = entry?;
                 let child = entry.file_name();
@@ -698,7 +717,7 @@ fn add_scoped(
         &parent,
         &scope.path.join(destination),
         sources,
-        false,
+        CopyTarget::Connected { state },
         |source| {
             if source.starts_with(&scope.path)
                 || scope.path.starts_with(source)
@@ -767,7 +786,7 @@ pub fn copy_to_plain(destination: &Path, sources: &[PathBuf]) -> crate::CoreResu
             paths: sources,
             owner: None,
         },
-        true,
+        CopyTarget::Plain,
         |_| Ok(()),
         |_| {
             let live = fs::fstat(crate::portable::root_dir_no_link(destination)?)?;
@@ -780,11 +799,16 @@ pub fn copy_to_plain(destination: &Path, sources: &[PathBuf]) -> crate::CoreResu
     )
 }
 
+enum CopyTarget<'a> {
+    Connected { state: &'a Path },
+    Plain,
+}
+
 fn copy_batch<T>(
     parent: &OwnedFd,
     target: &Path,
     sources: CopySources<'_>,
-    plain: bool,
+    destination: CopyTarget<'_>,
     allow: impl Fn(&Path) -> io::Result<()>,
     verify: impl Fn(&OsStr) -> io::Result<()>,
     commit: impl FnOnce(&[String], CopyCounts) -> io::Result<T>,
@@ -800,15 +824,18 @@ fn copy_batch<T>(
     let mut counts = CopyCounts::default();
     let mut reserved = HashSet::new();
     let mut plans = Vec::new();
-    let mut add_staged =
-        |dest: String, entry: CopyCounts, reserved: &mut HashSet<String>| -> io::Result<()> {
-            let name = CString::new(dest.as_str())?;
-            counts.add(entry);
-            plans.push((name.clone(), fingerprint(&stage.dir, &name)?));
-            reserved.insert(dest.clone());
-            copied.push(dest);
-            Ok(())
-        };
+    let mut add_staged = |stage: &Stage,
+                          dest: String,
+                          entry: CopyCounts,
+                          reserved: &mut HashSet<String>|
+     -> io::Result<()> {
+        let name = CString::new(dest.as_str())?;
+        counts.add(entry);
+        plans.push((name.clone(), fingerprint(&stage.dir, &name)?));
+        reserved.insert(dest.clone());
+        copied.push(dest);
+        Ok(())
+    };
     if let CopySources::History(source) = sources {
         for version in &source.files {
             let name = Path::new(&version.path)
@@ -819,6 +846,7 @@ fn copy_batch<T>(
             let dest = fresh_name(parent, &reserved, name)?;
             super::restore::prepare_file(&source.history, &stage.dir, &dest, version, 0o644)?;
             add_staged(
+                &stage,
                 dest,
                 CopyCounts {
                     files: 1,
@@ -829,8 +857,13 @@ fn copy_batch<T>(
         }
     }
     if let CopySources::Paths { paths, owner } = sources {
-        stage.copy_and_sync(|sync| {
+        let (plain, recovery) = match destination {
+            CopyTarget::Connected { state } => (false, Some((state, target))),
+            CopyTarget::Plain => (true, None),
+        };
+        stage.copy_and_sync(recovery, |stage, sync, witness| {
             let policy = CopyPolicy {
+                witness,
                 sync,
                 source_owner: owner,
                 allow_top_link: plain,
@@ -898,7 +931,7 @@ fn copy_batch<T>(
                     0,
                 )
                 .map_err(source_error)?;
-                add_staged(dest, entry, &mut reserved)?;
+                add_staged(stage, dest, entry, &mut reserved)?;
             }
             Ok(())
         })?;

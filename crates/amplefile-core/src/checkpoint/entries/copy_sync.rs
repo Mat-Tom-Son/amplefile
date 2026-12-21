@@ -1,30 +1,42 @@
 //! Only a private stage may defer the drive flush. Transfers that can
 //! remove a source continue to sync each entry independently.
 use super::*;
+use rustix::io::Errno;
+
+fn may_be_offline(error: &io::Error) -> bool {
+    // On macOS, a force-unmounted APFS file can also fail with EBADF.
+    matches!(
+        error.raw_os_error().map(Errno::from_raw_os_error),
+        Some(
+            Errno::IO
+                | Errno::BADF
+                | Errno::NXIO
+                | Errno::NODEV
+                | Errno::STALE
+                | Errno::NOTCONN
+                | Errno::NOENT
+                | Errno::NOTDIR
+        )
+    )
+}
 
 // An I/O error can come from either end of a copy, including the final flush.
 // Give the person a next step without attributing it to the wrong drive.
 pub(super) fn copy_error(error: crate::CoreError) -> crate::CoreError {
-    use rustix::io::Errno;
     let crate::CoreError::Io(cause) = error else {
         return error;
     };
     // A detached volume can also appear as a missing directory entry.
     // Only translate raw system errors. Keep domain messages for named items.
-    match cause.raw_os_error().map(Errno::from_raw_os_error) {
-        Some(
-            Errno::IO
-            | Errno::NXIO
-            | Errno::NODEV
-            | Errno::STALE
-            | Errno::NOTCONN
-            | Errno::NOENT
-            | Errno::NOTDIR
-            | Errno::NOSPC
-            | Errno::DQUOT
-            | Errno::ROFS,
-        ) => EntryProblem::CopyStorage(cause).into(),
-        _ => cause.into(),
+    if may_be_offline(&cause)
+        || matches!(
+            cause.raw_os_error().map(Errno::from_raw_os_error),
+            Some(Errno::NOSPC | Errno::DQUOT | Errno::ROFS)
+        )
+    {
+        EntryProblem::CopyStorage(cause).into()
+    } else {
+        cause.into()
     }
 }
 
@@ -34,15 +46,29 @@ impl Stage {
     }
 
     pub(super) fn copy_and_sync<T>(
-        &self,
-        copy: impl FnOnce(&FileSync) -> crate::CoreResult<T>,
+        &mut self,
+        destination: Option<(&Path, &Path)>,
+        copy: impl FnOnce(&Stage, &FileSync, Option<&interrupted::Witness>) -> crate::CoreResult<T>,
     ) -> crate::CoreResult<T> {
-        FileSync::batch(&self.dir, |sync| {
-            let result = copy(sync)?;
+        // Failure to track a removable volume shouldn't prevent the copy.
+        let watch = destination.and_then(|(state, parent)| {
+            interrupted::Watch::start(state, parent, self)
+                .ok()
+                .flatten()
+        });
+        let result = FileSync::batch(&self.dir, |sync| {
+            let result = copy(self, sync, watch.as_ref().map(|w| &w.witness))?;
             self.verify_location()?;
             Ok(result)
-        })
-        .map_err(copy_error)
+        });
+        if let Err(error) = &result
+            && let Some(watch) = watch
+        {
+            let disconnected =
+                matches!(error, crate::CoreError::Io(cause) if may_be_offline(cause));
+            let _ = watch.interrupted(self, disconnected);
+        }
+        result.map_err(copy_error)
     }
 }
 
@@ -60,6 +86,7 @@ mod tests {
         for (code, detail) in [
             (Errno::IO, "source and destination drives"),
             (Errno::NXIO, "source and destination drives"),
+            (Errno::BADF, "source and destination drives"),
             (Errno::NODEV, "source and destination drives"),
             (Errno::STALE, "source and destination drives"),
             (Errno::NOTCONN, "source and destination drives"),
@@ -69,10 +96,10 @@ mod tests {
             (Errno::DQUOT, "Free up space"),
             (Errno::ROFS, "read-only"),
         ] {
-            let stage = Stage::new(&parent)?;
+            let mut stage = Stage::new(&parent)?;
             let path = folder.path().join(&stage.name);
             let error = stage
-                .copy_and_sync::<()>(|_| {
+                .copy_and_sync::<()>(None, |_, _, _| {
                     std::fs::write(path.join("part"), b"unfinished")?;
                     Err(code.into())
                 })
@@ -111,10 +138,10 @@ mod tests {
     fn a_replaced_stage_cannot_finish_a_batch() -> crate::CoreResult<()> {
         let folder = tempfile::tempdir()?;
         let parent = root_dir(folder.path())?;
-        let stage = Stage::new(&parent)?;
+        let mut stage = Stage::new(&parent)?;
         let old = folder.path().join(&stage.name);
         let moved = folder.path().join("moved");
-        let result = stage.copy_and_sync(|sync| {
+        let result = stage.copy_and_sync(None, |_, sync, _| {
             let file = File::create_new(old.join("part"))?;
             sync.entry(&file)?;
             std::fs::rename(&old, &moved)?;
