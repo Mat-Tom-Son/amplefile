@@ -13,14 +13,30 @@ pub struct OpenTarget {
     pub selected: Option<PathBuf>,
 }
 
+/// One Finder or file-manager handoff opens at most eight windows. A second
+/// file in the same folder keeps the first file's selection.
+#[derive(Default)]
+pub struct OpenFolders {
+    seen: HashSet<PathBuf>,
+}
+
+impl OpenFolders {
+    pub fn is_full(&self) -> bool {
+        self.seen.len() == MAX_OPEN_WINDOWS
+    }
+
+    pub fn accept(&mut self, target: &OpenTarget) -> bool {
+        !self.is_full() && self.seen.insert(target.folder.clone())
+    }
+}
+
 impl OpenTarget {
-    /// Each folder gets one window and keeps the first target's selection.
     pub fn grouped(paths: impl IntoIterator<Item = impl AsRef<Path>>, reveal: bool) -> Vec<Self> {
-        let mut folders = HashSet::new();
+        let mut folders = OpenFolders::default();
         paths
             .into_iter()
             .filter_map(|path| Self::resolve(path.as_ref(), reveal))
-            .filter(|target| folders.insert(target.folder.clone()))
+            .filter(|target| folders.accept(target))
             .take(MAX_OPEN_WINDOWS)
             .collect()
     }

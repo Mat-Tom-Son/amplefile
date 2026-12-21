@@ -157,13 +157,7 @@ impl Book {
         }
     }
 }
-pub fn start(
-    state: PathBuf,
-    targets: Vec<OpenTarget>,
-    home: PathBuf,
-    show_files: bool,
-    cx: &mut App,
-) {
+pub fn start(state: PathBuf, home: PathBuf, show_files: bool, cx: &mut App) {
     crate::tour::initialize(&state, cx);
     let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
         .ok()
@@ -202,7 +196,7 @@ pub fn start(
         cx.global_mut::<Book>().restoring = false;
         return;
     }
-    restore_saved(targets, home, cx);
+    restore_saved(None, home, cx);
 }
 
 // A CLI or Worker can connect or disconnect a folder without going through
@@ -262,13 +256,16 @@ fn restoration_order(saved: &Saved) -> Vec<SavedWindow> {
     windows
 }
 
-fn restore_saved(targets: Vec<OpenTarget>, home: PathBuf, cx: &mut App) {
+fn restore_saved(mut requested: Option<OpenTarget>, home: PathBuf, cx: &mut App) {
     let windows = restoration_order(&cx.global::<Book>().saved);
     cx.global_mut::<Book>().restoring = true;
     let n = windows.len();
-    let mut targets = targets.into_iter();
     for (index, saved) in windows.into_iter().enumerate() {
-        let target = if index + 1 == n { targets.next() } else { None };
+        let target = if index + 1 == n {
+            requested.take()
+        } else {
+            None
+        };
         let explicit = target.is_some();
         let target = target.unwrap_or_else(|| OpenTarget {
             folder: home.clone(),
@@ -278,9 +275,6 @@ fn restore_saved(targets: Vec<OpenTarget>, home: PathBuf, cx: &mut App) {
     }
     cx.global_mut::<Book>().restoring = false;
     cx.global::<Book>().save();
-    for target in targets {
-        new_target(target, cx);
-    }
 }
 
 pub fn new(path: PathBuf, cx: &mut App) {
@@ -293,7 +287,7 @@ pub fn new(path: PathBuf, cx: &mut App) {
     );
 }
 
-fn new_target(target: OpenTarget, cx: &mut App) {
+pub(super) fn new_target(target: OpenTarget, cx: &mut App) {
     // The last closed window keeps its slot for reopening. Adding another
     // slot before restoring it would revive an invisible window on next launch.
     if restore_if_closed(Some(target.clone()), cx) {
@@ -633,6 +627,25 @@ pub(super) fn reveal_file(path: PathBuf, window: &mut Window, cx: &mut App) {
     }
 }
 
+pub(super) fn opening_failed(message: String, cx: &mut App) {
+    ensure_front_window(cx);
+    let book = cx.global::<Book>();
+    if let Some(view) = book
+        .active
+        .get(&book.saved.front)
+        .and_then(|entry| entry.tabs.upgrade())
+        .and_then(|tabs| tabs.read(cx).front_view())
+    {
+        view.update(cx, |view, cx| {
+            view.show_operation_notice(OperationNotice::Error(message), None, cx);
+        });
+    }
+}
+
+pub(super) fn quitting(cx: &App) -> bool {
+    cx.global::<Book>().quitting
+}
+
 pub fn receive_targets(targets: Vec<OpenTarget>, cx: &mut App) {
     let mut targets = targets.into_iter();
     let front = cx
@@ -714,7 +727,7 @@ fn restore_if_closed(target: Option<OpenTarget>, cx: &mut App) -> bool {
         return false;
     }
     let home = env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-    restore_saved(target.into_iter().collect(), home, cx);
+    restore_saved(target, home, cx);
     true
 }
 

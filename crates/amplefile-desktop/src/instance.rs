@@ -1,5 +1,6 @@
 use super::*;
-use amplefile_platform::OpenTarget;
+mod folders;
+pub(super) use folders::OpenRequests;
 use rustix::fs::{FlockOperation, flock};
 use std::{
     fs::{File, OpenOptions},
@@ -16,8 +17,6 @@ use std::{
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Server {
-    #[cfg(target_os = "macos")]
-    pub launch_events: async_channel::Sender<Intent>,
     _lock: File,
     path: PathBuf,
 }
@@ -42,14 +41,14 @@ impl Intent {
                 .collect(),
         )
     }
-    pub fn targets(&self) -> Vec<OpenTarget> {
-        let Self::Folders(paths) = self else {
-            return Vec::new();
-        };
-        let paths = paths
-            .iter()
-            .map(|bytes| Path::new(std::ffi::OsStr::from_bytes(bytes)));
-        OpenTarget::grouped(paths, false)
+    pub(super) fn paths(&self) -> Vec<PathBuf> {
+        match self {
+            Self::Folders(paths) => paths
+                .iter()
+                .map(|bytes| PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
     fn valid(&self) -> bool {
         match self {
@@ -62,7 +61,7 @@ impl Intent {
             _ => true,
         }
     }
-    pub fn deliver(self, cx: &mut App) {
+    fn deliver(self, open: &async_channel::Sender<Vec<PathBuf>>, cx: &mut App) {
         match self {
             Self::Agent(at) => {
                 if let Ok(s) = state_root() {
@@ -71,7 +70,9 @@ impl Intent {
             }
             Self::NewWindow => cx.dispatch_action(&NewWindow),
             Self::Quit => cx.dispatch_action(&Quit),
-            Self::Folders(_) => window_book::receive_targets(self.targets(), cx),
+            Self::Folders(_) => {
+                let _ = open.try_send(self.paths());
+            }
         }
     }
 }
@@ -158,8 +159,6 @@ fn enter_with_timeout(
     let listener = UnixListener::bind(&address)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let (tx, rx) = async_channel::bounded(32);
-    #[cfg(target_os = "macos")]
-    let launch_events = tx.clone();
     std::thread::Builder::new()
         .name("AmpleFile window requests".into())
         .spawn(move || {
@@ -190,15 +189,7 @@ fn enter_with_timeout(
                 }
             }
         })?;
-    Ok(Some((
-        Arc::new(Server {
-            _lock: lock,
-            path,
-            #[cfg(target_os = "macos")]
-            launch_events,
-        }),
-        rx,
-    )))
+    Ok(Some((Arc::new(Server { _lock: lock, path }), rx)))
 }
 
 fn enqueue(queue: &async_channel::Sender<Intent>, mut intent: Intent) -> bool {

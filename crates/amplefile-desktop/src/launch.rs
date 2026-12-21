@@ -255,26 +255,27 @@ pub(super) fn run() {
         .map(PathBuf::from)
         .unwrap_or_else(|| "/".into());
     let application = Application::new().with_assets(assets::Assets);
+    let opening = instance::OpenRequests::new(&intent);
     #[cfg(target_os = "macos")]
     {
-        let events = server.launch_events.clone();
         // Defer Dock Quit and logout until the regular save and shutdown
         // path finishes. Closing just the last window keeps work running.
         let native_quit = quit.clone();
         application
             .on_quit_requested(move || native_quit.try_send(QuitRequest::Quit(None)).is_ok());
+        let events = opening.sender();
         application.on_open_urls(move |urls| {
             let paths: Vec<_> = urls
                 .iter()
                 .filter_map(|s| url::Url::parse(s).ok()?.to_file_path().ok())
                 .collect();
             if !paths.is_empty() {
-                let _ = events.try_send(instance::Intent::folders(&paths));
+                let _ = events.try_send(paths);
             }
         });
-        let events = server.launch_events.clone();
+        let events = opening.sender();
         application.on_reopen(move |_| {
-            let _ = events.try_send(instance::Intent::folders(&[]));
+            let _ = events.try_send(Vec::new());
         });
     }
     #[cfg(target_os = "linux")]
@@ -501,19 +502,7 @@ pub(super) fn run() {
         #[cfg(target_os = "macos")]
         status_item::start(state.clone(), cx);
         cx.on_window_closed(window_book::closed).detach();
-        let opening_agent = matches!(&intent, instance::Intent::Agent(_));
-        window_book::start(state.clone(), intent.targets(), home, !opening_agent, cx);
-        if let instance::Intent::Agent(at) = intent {
-            agent::open_at(state, at, cx);
-        }
-        cx.spawn(async move |cx| {
-            while let Ok(intent) = requests.recv().await {
-                if cx.update(|cx| intent.deliver(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        opening.start(intent, requests, state, home, cx);
         cx.activate(true);
     };
     #[cfg(target_os = "macos")]
@@ -539,7 +528,10 @@ mod launch_tests {
         let path = folder.path().canonicalize()?.join("Notes:draft.txt");
         std::fs::write(&path, "draft")?;
         let paths = launch_paths(["Notes:draft.txt".into()], folder.path());
-        let targets = instance::Intent::folders(&paths).targets();
+        let targets = amplefile_platform::OpenTarget::grouped(
+            instance::Intent::folders(&paths).paths(),
+            false,
+        );
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].selected.as_ref(), Some(&path));
         Ok(())
@@ -576,7 +568,7 @@ mod launch_tests {
             args.push(folder.into());
         }
         let intent = instance::Intent::folders(&launch_paths(args, &root));
-        let targets = intent.targets();
+        let targets = amplefile_platform::OpenTarget::grouped(intent.paths(), false);
         assert_eq!(targets.len(), 8);
         assert_eq!(targets[0].selected.as_ref(), Some(&other));
         assert_eq!(targets[1].selected.as_ref(), Some(&target));

@@ -30,7 +30,7 @@ mod open_target;
 pub mod system_trash;
 pub mod terminal;
 pub mod unix_socket;
-pub use open_target::OpenTarget;
+pub use open_target::{OpenFolders, OpenTarget};
 
 pub fn checked_name(name: &OsStr) -> crate::PlatformResult<()> {
     let mut parts = Path::new(name).components();
