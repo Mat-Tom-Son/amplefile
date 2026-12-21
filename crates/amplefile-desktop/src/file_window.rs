@@ -62,6 +62,8 @@ impl FileManager {
         trash::observe(window, cx);
         smart_search::observe(cx);
         if !agent {
+            #[cfg(target_os = "macos")]
+            view.accessibility.observe_covered_window(window, cx);
             view.observe_sidebar(cx);
             drives::DriveInventory::observe(cx);
             let host_state = view.state.clone();

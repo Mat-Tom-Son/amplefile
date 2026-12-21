@@ -55,6 +55,8 @@ The window title follows the folder, Recents or Trash in the front tab. Changing
 
 The [window commands](product-model.md#windows) distinguish closing a tab from closing its window. In the View menu, Zoom In and Zoom Out scale file-window content. Use Actual Size (⌘0) to reset it. Window → Zoom changes the size of the window itself.
 
+A completely covered file window keeps its Accessibility tree up to date for a client reading the front tab. It batches changes while covered. Reading the tree does not bring the window forward or start a continuous display loop.
+
 In the Worker message box, macOS Accessibility reports the current insertion point and selected text. Setting the selection uses the current text and refuses to split a character or interrupt an active input method.
 
 To check the AppKit text client, run `cargo run --locked --offline -p amplefile-desktop --example text-composition` in an unlocked Mac session. A small test window opens and closes on its own. Leave it in front while it replaces selected text, updates a composition, commits, cancels and joins emoji. This exercises the input method callbacks directly without changing your keyboard settings or placing text on the clipboard.

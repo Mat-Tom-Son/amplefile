@@ -11,6 +11,8 @@ use std::{
     rc::{Rc, Weak},
 };
 
+#[cfg(target_os = "macos")]
+mod covered;
 #[cfg(target_os = "linux")]
 pub(super) type Adapter = accesskit_unix::Adapter;
 #[cfg(target_os = "macos")]
