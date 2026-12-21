@@ -61,14 +61,18 @@ impl Stage {
             self.verify_location()?;
             Ok(result)
         });
-        if let Err(error) = &result
-            && let Some(watch) = watch
-        {
-            let disconnected =
-                matches!(error, crate::CoreError::Io(cause) if may_be_offline(cause));
-            let _ = watch.interrupted(self, disconnected);
-        }
-        result.map_err(copy_error)
+        result.map_err(|error| {
+            if let Some(watch) = watch {
+                let disconnected =
+                    matches!(&error, crate::CoreError::Io(cause) if may_be_offline(cause));
+                if watch.interrupted(self, disconnected).is_err() {
+                    // The copy error remains the cause. Neither the private
+                    // staging name nor the profile path belongs in the UI.
+                    return EntryProblem::UnrecordedCopy(copy_error(error)).into();
+                }
+            }
+            copy_error(error)
+        })
     }
 }
 

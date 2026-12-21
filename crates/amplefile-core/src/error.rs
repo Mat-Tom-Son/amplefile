@@ -303,6 +303,7 @@ pub(crate) enum EntryProblem {
     NameReservedByWindows,
     ImageNameOccupied(std::path::PathBuf),
     CopyStorage(io::Error),
+    UnrecordedCopy(CoreError),
     RolledBackCopyChanged(io::Error),
     RolledBackEditPreserved(io::Error),
     StagedMaterialPreserved {
@@ -341,6 +342,10 @@ impl fmt::Display for EntryProblem {
                 }
                 _ => "AmpleFile couldn’t finish copying. Check that the source and destination drives are connected and working.",
             }),
+            Self::UnrecordedCopy(source) => write!(
+                f,
+                "{source} AmpleFile couldn’t save a cleanup record. A hidden partial copy may still take up space on the destination drive."
+            ),
             Self::RolledBackCopyChanged(error) => write!(
                 f,
                 "{error}. A copied item changed before rollback and was preserved."
@@ -379,7 +384,9 @@ impl std::error::Error for EntryProblem {
             Self::CopyStorage(error)
             | Self::RolledBackCopyChanged(error)
             | Self::RolledBackEditPreserved(error) => Some(error),
-            Self::StagedMaterialPreserved { source, .. } => Some(source),
+            Self::UnrecordedCopy(source) | Self::StagedMaterialPreserved { source, .. } => {
+                Some(source)
+            }
             _ => None,
         }
     }
@@ -389,6 +396,7 @@ impl From<EntryProblem> for CoreError {
     fn from(problem: EntryProblem) -> Self {
         match problem {
             EntryProblem::CopyStorage(ref error) => Self::with_kind(error.kind(), problem),
+            EntryProblem::UnrecordedCopy(ref source) => Self::with_kind(source.kind(), problem),
             EntryProblem::NameLength(_)
             | EntryProblem::NameNotAllowed
             | EntryProblem::NameReservedByWindows

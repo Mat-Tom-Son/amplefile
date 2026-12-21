@@ -280,8 +280,9 @@ ownership changes.
 
 The Mac Engine can clean up an unpublished copy after a destination drive
 returns. This only applies to private staging it can still identify and
-verify. It leaves the failed receipt unchanged. Trying the copy again
-requires a new request id.
+verify. If AmpleFile cannot record the cleanup, the copy error warns that
+a hidden partial copy may still be using space. Recovery leaves the failed
+receipt unchanged. Trying the copy again requires a new request id.
 
 #### Moves between places
 

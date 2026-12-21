@@ -220,6 +220,56 @@ fn lost_drive_errors_defer_cleanup_even_if_a_stat_still_succeeds() -> crate::Cor
 }
 
 #[test]
+fn failed_note_keeps_the_original_error_and_warns_without_private_paths() -> crate::CoreResult<()> {
+    use rustix::io::Errno;
+    use std::error::Error;
+
+    let Some(volume) = std::env::var_os("AMPLEFILE_TEST_SECOND_VOLUME") else {
+        return Ok(());
+    };
+    let state = tempfile::tempdir()?;
+    let target = tempfile::tempdir_in(volume)?;
+    // A broken state path prevents writing any new recovery notes.
+    let marker = state.path().join(STORE);
+    disk::write(&marker, b"keep")?;
+    let mut stage = Stage::for_copy(&root_dir(target.path())?)?;
+    let path = target.path().join(&stage.name);
+    let error = stage
+        .copy_and_sync::<()>(Some((state.path(), target.path())), |_, _, witness| {
+            let witness = witness.expect("witness on separate APFS volume");
+            let mut file = File::create_new(path.join("part"))?;
+            witness.writing(&file);
+            file.write_all(b"partial")?;
+            Err(Errno::IO.into())
+        })
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("source and destination drives"),
+        "{message}"
+    );
+    assert!(message.contains("cleanup record"), "{message}");
+    for private in [state.path(), target.path(), Path::new(&stage.name)] {
+        assert!(!message.contains(private.to_str().unwrap()), "{message}");
+    }
+    assert_eq!(error.kind(), io::Error::from(Errno::IO).kind());
+    let mut cause: &dyn Error = &error;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    assert_eq!(
+        cause
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::raw_os_error),
+        Some(Errno::IO.raw_os_error())
+    );
+    drop(stage);
+    assert_eq!(disk::read(&marker)?, b"keep");
+    assert_eq!(disk::read(path.join("part"))?, b"partial");
+    Ok(())
+}
+
+#[test]
 fn an_inaccessible_stage_records_the_failure_but_keeps_a_renamed_copy() -> crate::CoreResult<()> {
     use rustix::io::Errno;
     let Some(volume) = std::env::var_os("AMPLEFILE_TEST_SECOND_VOLUME") else {
