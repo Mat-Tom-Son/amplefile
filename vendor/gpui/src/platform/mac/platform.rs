@@ -95,6 +95,10 @@ unsafe fn build_classes() {
                 should_handle_reopen as extern "C" fn(&mut Object, Sel, id, bool),
             );
             decl.add_method(
+                sel!(applicationShouldTerminate:),
+                should_terminate as extern "C" fn(&mut Object, Sel, id) -> NSUInteger,
+            );
+            decl.add_method(
                 sel!(applicationWillTerminate:),
                 will_terminate as extern "C" fn(&mut Object, Sel, id),
             );
@@ -167,6 +171,8 @@ pub(crate) struct MacPlatformState {
     metadata_pasteboard_type: id,
     reopen: Option<Box<dyn FnMut()>>,
     on_keyboard_layout_change: Option<Box<dyn FnMut()>>,
+    quit_requested: Option<Box<dyn FnOnce() -> bool>>,
+    termination_pending: bool,
     quit: Option<Box<dyn FnMut()>>,
     menu_command: Option<Box<dyn FnMut(&dyn Action)>>,
     validate_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
@@ -208,6 +214,8 @@ impl MacPlatform {
             text_hash_pasteboard_type: unsafe { ns_string("zed-text-hash") },
             metadata_pasteboard_type: unsafe { ns_string("zed-metadata") },
             reopen: None,
+            quit_requested: None,
+            termination_pending: false,
             quit: None,
             menu_command: None,
             validate_menu_command: None,
@@ -510,8 +518,24 @@ impl Platform for MacPlatform {
 
         use super::dispatcher::{dispatch_get_main_queue, dispatch_sys::dispatch_async_f};
 
+        let finish = {
+            let mut state = self.0.lock();
+            state.quit_requested = None;
+            if state.termination_pending {
+                reply
+            } else {
+                quit
+            }
+        };
         unsafe {
-            dispatch_async_f(dispatch_get_main_queue(), ptr::null_mut(), Some(quit));
+            dispatch_async_f(dispatch_get_main_queue(), ptr::null_mut(), Some(finish));
+        }
+
+        unsafe extern "C" fn reply(_: *mut c_void) {
+            unsafe {
+                let app = NSApplication::sharedApplication(nil);
+                let _: () = msg_send![app, replyToApplicationShouldTerminate: YES];
+            }
         }
 
         unsafe extern "C" fn quit(_: *mut c_void) {
@@ -869,6 +893,10 @@ impl Platform for MacPlatform {
                 }
             })
             .detach();
+    }
+
+    fn on_quit_requested(&self, callback: Box<dyn FnOnce() -> bool>) {
+        self.0.lock().quit_requested = Some(callback);
     }
 
     fn on_quit(&self, callback: Box<dyn FnMut()>) {
@@ -1415,6 +1443,27 @@ extern "C" fn should_handle_reopen(this: &mut Object, _: Sel, _: id, has_open_wi
             callback();
             platform.0.lock().reopen.get_or_insert(callback);
         }
+    }
+}
+
+extern "C" fn should_terminate(this: &mut Object, _: Sel, _: id) -> NSUInteger {
+    const TERMINATE_NOW: NSUInteger = 1;
+    const TERMINATE_LATER: NSUInteger = 2;
+    let platform = unsafe { get_mac_platform(this) };
+    let mut state = platform.0.lock();
+    if state.termination_pending {
+        return TERMINATE_LATER;
+    }
+    let Some(request) = state.quit_requested.take() else {
+        return TERMINATE_NOW;
+    };
+    state.termination_pending = true;
+    drop(state);
+    if request() {
+        TERMINATE_LATER
+    } else {
+        platform.0.lock().termination_pending = false;
+        TERMINATE_NOW
     }
 }
 

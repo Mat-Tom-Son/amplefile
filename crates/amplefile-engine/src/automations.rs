@@ -41,6 +41,8 @@ mod views;
 pub(crate) mod provenance;
 
 mod recovery;
+#[cfg(target_os = "macos")]
+pub(crate) mod restart;
 
 mod saved_snapshot;
 

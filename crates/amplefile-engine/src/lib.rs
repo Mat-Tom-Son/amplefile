@@ -19,6 +19,8 @@ pub mod limits;
 mod titles;
 pub use attachments::{Attachment, agent_references, worker_file_references};
 pub use automations::Automations;
+#[cfg(target_os = "macos")]
+pub use automations::restart::RestartRuns;
 mod catalog;
 mod choices;
 mod claude_login;

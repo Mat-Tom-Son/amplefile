@@ -336,6 +336,12 @@ impl HostClient {
         let engine: Option<wire::Build> = self.call(Command::Ping)?;
         self.engine_needs_restart =
             wire::Build::current().is_some_and(|build| Some(build) != engine);
+        if amplefile_core::identity::MAC_PACKAGED && self.engine_needs_restart {
+            return Err(crate::HostError::with_kind(
+                io::ErrorKind::WouldBlock,
+                "A different version of AmpleFile is still finishing work. Try again when it has quit.",
+            ));
+        }
         Ok(())
     }
     pub(super) fn client_for(root: &Path, name: &str) -> crate::HostResult<Self> {
@@ -924,6 +930,44 @@ impl HostClient {
     /// withdrawn this session. An acknowledgment alone only starts shutdown.
     pub fn shutdown_desktop(root: &Path) -> crate::HostResult<()> {
         Self::shutdown_desktop_with_timeout(root, Duration::from_secs(3))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn restart_runs(&self) -> crate::HostResult<amplefile_engine::RestartRuns> {
+        self.call(Command::RestartRuns)
+    }
+
+    /// Serialize the last restart decision with desktop Engine startup. A
+    /// declined restart leaves the current session fully usable. On success
+    /// the Engine is already draining, so no second Shutdown should be sent.
+    #[cfg(target_os = "macos")]
+    pub fn begin_update_shutdown(
+        root: &Path,
+        turns: std::collections::BTreeSet<Uuid>,
+        runs: amplefile_engine::RestartRuns,
+    ) -> crate::HostResult<bool> {
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let interactive = desktop_lifetime::owns(&root.canonicalize()?);
+        let result = (|| {
+            if interactive {
+                stop_starting_engines(&STARTING, deadline)?;
+            }
+            Self::client_for(root, "session")?
+                .call_with_deadline(Command::ShutdownForUpdate { turns, runs }, Some(deadline))
+        })();
+        if interactive && !matches!(result, Ok(true)) {
+            STARTING.lock().recover_poison().closing = false;
+        }
+        result
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn finish_update_shutdown(root: &Path) -> crate::HostResult<()> {
+        wait_for_owner_release(
+            &state_directory(root)?,
+            Instant::now() + Duration::from_secs(30),
+        )?;
+        Ok(())
     }
 
     pub fn shutdown_desktop_for_restart(root: &Path) -> crate::HostResult<()> {

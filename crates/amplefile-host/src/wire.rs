@@ -115,7 +115,13 @@ impl Build {
     pub fn current() -> Option<Self> {
         Some(Self {
             version: amplefile_core::identity::VERSION.to_owned(),
-            release: amplefile_core::identity::LINUX_RPM_RELEASE?,
+            // Mac updates always advance the product version. Only RPMs can
+            // ship a new package release with the same version.
+            release: if amplefile_core::identity::MAC_PACKAGED {
+                0
+            } else {
+                amplefile_core::identity::LINUX_RPM_RELEASE?
+            },
         })
     }
 }
@@ -350,6 +356,13 @@ pub enum Command {
     },
     List {
         chat_id: Option<String>,
+    },
+    #[cfg(target_os = "macos")]
+    RestartRuns,
+    #[cfg(target_os = "macos")]
+    ShutdownForUpdate {
+        turns: std::collections::BTreeSet<Uuid>,
+        runs: amplefile_engine::RestartRuns,
     },
     Shutdown,
 }
@@ -725,6 +738,23 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_restart_check_and_shutdown_are_private_to_the_desktop() {
+        for command in [
+            Command::RestartRuns,
+            Command::ShutdownForUpdate {
+                turns: Default::default(),
+                runs: Default::default(),
+            },
+        ] {
+            let bytes = serde_json::to_vec(&command).unwrap();
+            let decoded: Command = serde_json::from_slice(&bytes).unwrap();
+            assert!(!decoded.available_to_cli());
+            assert!(decoded.cli_receipt_id().is_none());
+        }
+    }
 
     #[test]
     fn a_legacy_error_frame_keeps_its_code_text_and_receipt() -> io::Result<()> {

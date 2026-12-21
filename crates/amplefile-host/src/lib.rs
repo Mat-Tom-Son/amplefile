@@ -733,6 +733,16 @@ impl Server {
                         .lookup(&target))
                 })
             }
+            #[cfg(target_os = "macos")]
+            Command::RestartRuns => Response::from_result(Ok(self.automations.restart_runs())),
+            #[cfg(target_os = "macos")]
+            Command::ShutdownForUpdate { turns, runs } => {
+                let accepted = self.automations.begin_update_shutdown(&turns, &runs);
+                if accepted {
+                    self.request_quit();
+                }
+                Response::from_result(Ok(accepted))
+            }
             Command::Shutdown => {
                 self.request_quit();
                 Response::from_result(Ok(()))

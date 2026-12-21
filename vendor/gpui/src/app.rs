@@ -193,6 +193,14 @@ impl Application {
         self
     }
 
+    /// Defer a macOS Quit request (including Dock Quit and logout) while
+    /// the app saves its work. Return true to take responsibility for
+    /// calling `App::quit` when ready, or false to allow immediate termination.
+    #[cfg(target_os = "macos")]
+    pub fn on_quit_requested(&self, callback: impl FnOnce() -> bool + 'static) {
+        self.0.borrow().platform.on_quit_requested(Box::new(callback));
+    }
+
     /// Invokes a handler when an already-running application is launched.
     /// On macOS, this can occur when the application icon is double-clicked or the app is launched via the dock.
     pub fn on_reopen<F>(&self, mut callback: F) -> &Self

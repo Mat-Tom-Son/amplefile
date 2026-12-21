@@ -227,6 +227,50 @@ fn edit(
     Ok(update.current)
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn update_shutdown_checks_the_exact_live_turn_even_in_the_same_chat() -> io::Result<()> {
+    let profile = Profile::new()?;
+    let mut session = profile.launch()?;
+    let host = &session.host;
+    let folder = profile.register(host)?;
+    let first = profile.start(host, &folder)?;
+    let reviewed = host.restart_runs()?;
+    fs::write(profile.peer.join("settle"), [])?;
+    until("the first reply", || {
+        (host.get(first.request.id).ok()?.status == TurnStatus::Succeeded).then_some(())
+    })?;
+
+    let second = profile.start(host, &folder)?;
+    until("the new Worker turn", || {
+        (profile.prompts("fixture waiting") == 2).then_some(())
+    })?;
+    assert!(!HostClient::begin_update_shutdown(
+        &profile.state,
+        [first.request.id].into(),
+        reviewed.clone(),
+    )?);
+    assert_eq!(host.get(second.request.id)?.status, TurnStatus::Running);
+    assert!(session.child.try_wait()?.is_none());
+    until("the reviewed shutdown", || {
+        HostClient::begin_update_shutdown(
+            &profile.state,
+            [second.request.id].into(),
+            reviewed.clone(),
+        )
+        .ok()?
+        .then_some(())
+    })?;
+    HostClient::finish_update_shutdown(&profile.state)?;
+    until("the old Engine to exit", || {
+        session.child.try_wait().ok().flatten()
+    })?;
+    let reopened = profile.launch()?;
+    assert!(reopened.host.get(second.request.id)?.status.is_terminal());
+    assert_eq!(profile.prompts("fixture waiting"), 2);
+    Ok(())
+}
+
 #[test]
 fn follow_up_waits_through_a_competing_admission_and_sends_once() -> io::Result<()> {
     let profile = Profile::new()?;

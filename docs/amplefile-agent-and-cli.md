@@ -35,7 +35,11 @@ The Rust CLI reads its Connected Folder registry locally for `context` and
 `connected-folders list`. For acts it connects to the Engine over a local Unix
 socket. The Engine writes an owner-only `native-host/cli-session` token under
 the preview profile and accepts only the CLI command allowlist on that token.
-The window uses its own token. On Linux, the preview can keep the Engine and
+The window uses its own token. A packaged Mac window or CLI checks the
+running Engine’s version before attaching. An earlier Engine can finish
+its existing work if the desktop crashed. Open AmpleFile again after the
+earlier Engine exits. The [Mac restart check](native-macos.md#update-and-restart)
+uses the desktop session only. On Linux, the preview can keep the Engine and
 its CLI session alive after the last file window closes. Quit ends that
 session. The file broker and `act-token.json` protocol
 described below are part of the Electron release. The preview uses the same

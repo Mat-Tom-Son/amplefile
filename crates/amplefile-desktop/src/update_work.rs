@@ -13,6 +13,8 @@ struct RunningWork {
     #[cfg(target_os = "macos")]
     live_tasks: BTreeSet<uuid::Uuid>,
     automations: std::collections::BTreeMap<String, String>,
+    #[cfg(target_os = "macos")]
+    queued: std::collections::BTreeMap<String, String>,
 }
 
 impl Review {
@@ -28,18 +30,32 @@ impl Review {
     }
 
     #[cfg(target_os = "macos")]
+    pub(super) fn begin_update_shutdown(self, state: &Path) -> amplefile_host::HostResult<bool> {
+        let work = self.0.unwrap_or_default();
+        HostClient::begin_update_shutdown(
+            state,
+            work.live_tasks,
+            amplefile_engine::RestartRuns {
+                active: work.automations,
+                queued: work.queued,
+            },
+        )
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn covers(&self, current: &Self) -> bool {
         match (&self.0, &current.0) {
             (Some(previous), Some(now)) => {
                 now.chats.keys().all(|id| previous.chats.contains_key(id))
                     && now.live_tasks.is_subset(&previous.live_tasks)
+                    && now.queued.keys().all(|id| previous.queued.contains_key(id))
                     && now
                         .automations
                         .keys()
                         .all(|id| previous.automations.contains_key(id))
             }
             (None, None) => true,
-            (None, Some(now)) => now.chats.is_empty() && now.automations.is_empty(),
+            (None, Some(now)) => now.warning().is_none(),
             (Some(_), None) => false,
         }
     }
@@ -67,8 +83,13 @@ impl RunningWork {
                 ((chat.folder, chat.chat), name)
             })
             .collect();
-        let settings = host.automation_settings(None, None, false)?;
-        let automations = settings["automations"]
+        #[cfg(target_os = "macos")]
+        let amplefile_engine::RestartRuns {
+            active: automations,
+            queued,
+        } = host.restart_runs()?;
+        #[cfg(not(target_os = "macos"))]
+        let automations = host.automation_settings(None, None, false)?["automations"]
             .as_array()
             .ok_or_else(|| io::Error::other("Automation status unavailable."))?
             .iter()
@@ -86,6 +107,8 @@ impl RunningWork {
             chats,
             #[cfg(target_os = "macos")]
             live_tasks,
+            #[cfg(target_os = "macos")]
+            queued,
             automations,
         })
     }
@@ -137,6 +160,11 @@ impl RunningWork {
                     .join(", ")
             ));
         }
+        #[cfg(target_os = "macos")]
+        if !self.queued.is_empty() {
+            let titles = self.queued.values().cloned().collect::<Vec<_>>().join(", ");
+            parts.push(format!("Automations are queued ({titles})"));
+        }
         (!parts.is_empty()).then(|| {
             format!(
                 "{}. Restarting stops this work. Queued messages are dropped.",
@@ -180,6 +208,8 @@ mod tests {
             .into(),
             #[cfg(target_os = "macos")]
             live_tasks: BTreeSet::new(),
+            #[cfg(target_os = "macos")]
+            queued: Default::default(),
         };
         assert_eq!(
             work.warning().as_deref(),
@@ -227,6 +257,7 @@ mod tests {
             Review(Some(RunningWork {
                 chats: [worker(chat, "Inbox"), agent()].into(),
                 live_tasks: [uuid::Uuid::from_u128(1)].into(),
+                queued: Default::default(),
                 automations: [(run.into(), "Weekly".into())].into(),
             }))
         };
@@ -240,6 +271,17 @@ mod tests {
         another.0.as_mut().unwrap().live_tasks = [uuid::Uuid::from_u128(2)].into();
         assert_eq!(original.warning(), another.warning());
         assert!(!original.covers(&another));
+        let mut queued = idle.clone();
+        queued
+            .0
+            .as_mut()
+            .unwrap()
+            .queued
+            .insert("a".into(), "Weekly".into());
+        assert!(queued.warning().unwrap().contains("Weekly"));
+        assert!(!queued.covers(&original));
+        assert!(!unknown.covers(&queued));
+        assert!(!idle.covers(&queued));
         assert!(unknown.covers(&unknown));
         assert!(unknown.covers(&idle));
         assert!(!unknown.covers(&original));

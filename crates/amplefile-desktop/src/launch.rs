@@ -33,9 +33,36 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) 
 enum QuitRequest {
     Quit(Option<Box<dyn FnOnce() + Send>>),
     #[cfg(target_os = "macos")]
-    InstallUpdate,
+    InstallUpdate(Box<update_work::Review>),
     #[cfg(target_os = "linux")]
     Restart,
+}
+
+#[cfg(target_os = "macos")]
+async fn next_quit(
+    requests: &async_channel::Receiver<QuitRequest>,
+    state: &Path,
+    cx: &mut gpui::AsyncApp,
+) -> Result<QuitRequest, async_channel::RecvError> {
+    loop {
+        let request = requests.recv().await?;
+        let QuitRequest::InstallUpdate(review) = &request else {
+            return Ok(request);
+        };
+        let state = state.to_owned();
+        let review = review.clone();
+        let decision = cx
+            .background_executor()
+            .spawn(async move { review.begin_update_shutdown(&state) })
+            .await;
+        if matches!(decision, Ok(true)) {
+            return Ok(request);
+        }
+        if let Err(error) = &decision {
+            eprintln!("Could not confirm running work before restarting AmpleFile: {error}");
+        }
+        let _ = cx.update(|cx| mac_updates::Updates::defer_restart(cx, decision.is_err()));
+    }
 }
 
 pub(super) fn run() {
@@ -174,6 +201,11 @@ pub(super) fn run() {
     #[cfg(target_os = "macos")]
     {
         let events = server.launch_events.clone();
+        // Defer Dock Quit and logout until the regular save and shutdown
+        // path finishes. Closing just the last window keeps work running.
+        let native_quit = quit.clone();
+        application
+            .on_quit_requested(move || native_quit.try_send(QuitRequest::Quit(None)).is_ok());
         application.on_open_urls(move |urls| {
             let paths: Vec<_> = urls
                 .iter()
@@ -196,8 +228,8 @@ pub(super) fn run() {
         #[cfg(target_os = "macos")]
         {
             let restart = quit.clone();
-            mac_updates::Updates::start(cx, move || {
-                let _ = restart.try_send(QuitRequest::InstallUpdate);
+            mac_updates::Updates::start(cx, move |review| {
+                let _ = restart.try_send(QuitRequest::InstallUpdate(Box::new(review)));
             });
         }
         #[cfg(target_os = "linux")]
@@ -329,9 +361,13 @@ pub(super) fn run() {
         });
         let quit_state = state.clone();
         cx.spawn(async move |cx| {
-            if let Ok(finished) = quitting.recv().await {
+            #[cfg(target_os = "macos")]
+            let requested = next_quit(&quitting, &quit_state, cx).await;
+            #[cfg(not(target_os = "macos"))]
+            let requested = quitting.recv().await;
+            if let Ok(finished) = requested {
                 #[cfg(target_os = "macos")]
-                let install_update = matches!(&finished, QuitRequest::InstallUpdate);
+                let install_update = matches!(&finished, QuitRequest::InstallUpdate(_));
                 if cx.update(|cx| {
                     #[cfg(target_os = "linux")]
                     if matches!(&finished, QuitRequest::Restart) {
@@ -345,8 +381,12 @@ pub(super) fn run() {
                 let task = cx.background_executor().spawn(async move {
                     let result = match finished {
                         #[cfg(target_os = "macos")]
-                        QuitRequest::InstallUpdate => amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state),
+                        QuitRequest::InstallUpdate(_) => amplefile_host::HostClient::finish_update_shutdown(&quit_state),
                         QuitRequest::Quit(acknowledge) => {
+                            // A staged Mac update also installs on ordinary Quit.
+                            #[cfg(target_os = "macos")]
+                            let result = amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state);
+                            #[cfg(not(target_os = "macos"))]
                             let result = amplefile_host::HostClient::shutdown_desktop(&quit_state);
                             if let Some(acknowledge) = acknowledge {
                                 acknowledge();
@@ -362,9 +402,13 @@ pub(super) fn run() {
                         }
                     };
                     quitting.close();
+                    let mut quit_requested = false;
                     while let Ok(request) = quitting.recv().await {
-                        if let QuitRequest::Quit(Some(acknowledge)) = request {
-                            acknowledge();
+                        if let QuitRequest::Quit(acknowledge) = request {
+                            quit_requested = true;
+                            if let Some(acknowledge) = acknowledge {
+                                acknowledge();
+                            }
                         }
                     }
                     if let Err(error) = &result {
@@ -374,11 +418,11 @@ pub(super) fn run() {
                     if let Some(watch) = logout_watch {
                         watch.unregister();
                     }
-                    result.is_ok()
+                    (result.is_ok(), quit_requested)
                 });
-                let _stopped = task.await;
+                let (_stopped, _quit_requested) = task.await;
                 #[cfg(target_os = "macos")]
-                if install_update {
+                if install_update && !_quit_requested {
                     if _stopped && cx.update(|cx| mac_updates::Updates::relaunch(cx)).unwrap_or(false) {
                         return;
                     }

@@ -619,6 +619,11 @@ execute it twice under one run id.
 
 ## Lifecycle and authority
 
+On Mac, [Restart to Update](native-macos.md#update-and-restart) identifies
+both running and queued Automations. A new run or a queued run that starts
+during confirmation brings back the warning. Cancel leaves the work running.
+Quitting stops running Automations and cancels queued runs.
+
 1. **Propose.** The AmpleFile Agent (or a person, by hand) writes the inert
    typed proposal. Nothing is registered, armed, or scheduled; proposals are
    ordinary files with no authority.

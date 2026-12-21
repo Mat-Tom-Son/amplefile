@@ -205,18 +205,20 @@ struct RestartPrompt {
 pub(super) struct Updates {
     phase: Phase,
     prompt: Weak<RestartPrompt>,
-    restart: Box<dyn Fn()>,
+    restarting: Option<Rc<RestartPrompt>>,
+    restart: Box<dyn Fn(Review)>,
 }
 impl gpui::Global for Updates {}
 
 impl Updates {
-    pub fn start(cx: &mut App, restart: impl Fn() + 'static) {
+    pub fn start(cx: &mut App, restart: impl Fn(Review) + 'static) {
         if !platform::enrolled() {
             return;
         }
         cx.set_global(Self {
             phase: Phase::Idle,
             prompt: Weak::new(),
+            restarting: None,
             restart: Box::new(restart),
         });
         cx.on_app_quit(|cx| {
@@ -419,7 +421,8 @@ impl Updates {
             Phase::Installing(_, InstallStep::Staged)
         ) {
             Self::step(cx, InstallStep::Restarting);
-            (cx.global::<Self>().restart)();
+            cx.global_mut::<Self>().restarting = Some(prompt);
+            (cx.global::<Self>().restart)(review);
             return;
         }
         let failure = Phase::Failed(
@@ -494,6 +497,26 @@ impl Updates {
         if let Phase::Installing(_, step) = &mut cx.global_mut::<Self>().phase {
             *step = next;
         }
+    }
+
+    /// The Engine caught an admission after the last window-side review.
+    /// Stay open even if the original window closed during that check.
+    pub fn defer_restart(cx: &mut App, failed: bool) {
+        let Some(prompt) = cx.global_mut::<Self>().restarting.take() else {
+            return;
+        };
+        Self::step(cx, InstallStep::Staged);
+        let _ = prompt.window.update(cx, |_, window, cx| {
+            if failed {
+                FileDialog::message(
+                    "AmpleFile Couldn’t Restart",
+                    "AmpleFile couldn’t check running work. Try again, or quit when you’re ready to install the update.",
+                )
+                .show(window, cx);
+            } else {
+                Self::review(prompt.clone(), None, window, cx);
+            }
+        });
     }
 
     /// Only called from the final Quit path after the Engine has drained.

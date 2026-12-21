@@ -56,6 +56,11 @@ pub fn state_root() -> crate::CoreResult<PathBuf> {
 // the person's profile. A user may rename the .app in Finder.
 #[cfg(target_os = "macos")]
 fn in_mac_bundle(executable: &Path) -> bool {
+    // macOS can report the path used to launch the CLI, including the
+    // Contents/bin or ~/.local/bin symlink. Check the actual program.
+    let Ok(executable) = executable.canonicalize() else {
+        return false;
+    };
     let Some(macos) = executable.parent() else {
         return false;
     };
@@ -78,15 +83,53 @@ fn mac_default_profile_requires_the_assembled_app() -> io::Result<()> {
     let root = tempfile::tempdir()?;
     let contents = root.path().join("Renamed.app/Contents");
     fs::create_dir_all(contents.join("Resources"))?;
+    fs::create_dir_all(contents.join("MacOS"))?;
     let engine = contents.join("MacOS/amplefile-engine");
+    fs::write(&engine, b"")?;
     assert!(!in_mac_bundle(&engine));
     fs::write(contents.join("Info.plist"), b"")?;
     fs::write(contents.join("Resources/input-manifest.json"), b"")?;
     assert!(in_mac_bundle(&engine));
-    assert!(!in_mac_bundle(
-        &root.path().join("release/amplefile-engine")
-    ));
-    assert!(!in_mac_bundle(&contents.join("Resources/amplefile-engine")));
+    fs::create_dir(root.path().join("release"))?;
+    for path in [
+        root.path().join("release/amplefile-engine"),
+        contents.join("Resources/amplefile-engine"),
+    ] {
+        fs::write(&path, b"")?;
+        assert!(!in_mac_bundle(&path));
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_default_profile_checks_the_target_of_cli_links() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir()?;
+    let contents = root.path().join("AmpleFile.app/Contents");
+    for dir in ["Resources", "MacOS", "bin"] {
+        fs::create_dir_all(contents.join(dir))?;
+    }
+    fs::write(contents.join("Info.plist"), b"")?;
+    fs::write(contents.join("Resources/input-manifest.json"), b"")?;
+    let binary = contents.join("MacOS/amplefile-cli");
+    let bundled = contents.join("bin/amplefile");
+    let local = root.path().join(".local/bin/amplefile");
+    fs::write(&binary, b"")?;
+    fs::create_dir_all(root.path().join(".local/bin"))?;
+    symlink("../MacOS/amplefile-cli", &bundled)?;
+    symlink(&binary, &local)?;
+    assert!(in_mac_bundle(&bundled));
+    assert!(in_mac_bundle(&local));
+
+    let outside = root.path().join("amplefile-cli");
+    fs::rename(&binary, &outside)?;
+    assert!(!in_mac_bundle(&bundled));
+    symlink(&outside, &binary)?;
+    for path in [&binary, &bundled, &local] {
+        assert!(!in_mac_bundle(path));
+    }
     Ok(())
 }
 
