@@ -574,6 +574,33 @@ impl Render for ExternalText {
     }
 }
 
+/// Operations offered to this destination by a platform file drag.
+#[derive(Clone, Copy, Debug)]
+pub struct FileDropOptions {
+    /// The destination can copy or reference these items.
+    pub copy: bool,
+    /// The destination can move these items.
+    pub move_files: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropOperation {
+    Copy,
+    Move,
+}
+
+impl FileDropOptions {
+    pub(crate) fn choose(self, prefer_move: bool) -> Option<DropOperation> {
+        if prefer_move && self.move_files {
+            Some(DropOperation::Move)
+        } else if self.copy {
+            Some(DropOperation::Copy)
+        } else {
+            None
+        }
+    }
+}
+
 /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
 #[derive(Debug, Clone)]
 pub enum FileDropEvent {
@@ -590,6 +617,16 @@ pub enum FileDropEvent {
         position: Point<Pixels>,
         /// The external text or URI list.
         text: ExternalText,
+    },
+    /// A drag from another view of this application, with a typed payload
+    /// and the operations allowed by the source for this event.
+    Local {
+        /// Position relative to the destination.
+        position: Point<Pixels>,
+        /// True only on mouse-up.
+        submit: bool,
+        /// Operations currently offered, including modifier keys.
+        operations: FileDropOptions,
     },
     /// The files are being dragged over the window
     Pending {

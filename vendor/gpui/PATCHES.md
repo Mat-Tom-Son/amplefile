@@ -196,6 +196,11 @@ follows patch dependencies.
     required Boolean. The app answers a reopen when no windows remain.
     AppKit can activate an existing or minimized window.
 
+45. [Mac file drop operations](patches/mac-45-file-drop-operations.patch)
+    lets typed destinations choose a move when the drag source allows it.
+    The cursor and the drop use the same choice. Holding Option requests a
+    copy, and drags to other apps continue to offer only copies.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

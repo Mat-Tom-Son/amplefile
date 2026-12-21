@@ -62,6 +62,7 @@ PATCHES = (
     "patches/mac-42-complete-file-drops.patch",
     "patches/mac-43-drop-feedback.patch",
     "patches/mac-44-dock-reopen.patch",
+    "patches/mac-45-file-drop-operations.patch",
 )
 
 

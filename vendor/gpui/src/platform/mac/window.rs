@@ -85,6 +85,10 @@ type NSDragOperation = NSUInteger;
 const NSDragOperationNone: NSDragOperation = 0;
 #[allow(non_upper_case_globals)]
 const NSDragOperationCopy: NSDragOperation = 1;
+#[allow(non_upper_case_globals)]
+const NSDragOperationMove: NSDragOperation = 16;
+#[allow(non_upper_case_globals)]
+const NSDraggingContextWithinApplication: NSInteger = 1;
 #[derive(PartialEq)]
 pub enum UserTabbingPreference {
     Never,
@@ -2430,8 +2434,12 @@ fn screen_point_to_gpui_point(this: &Object, position: NSPoint) -> Point<Pixels>
 
 // Only offer copies to other applications. Within GPUI the typed drag
 // survives a window boundary, so the application's own drop policy applies.
-extern "C" fn source_operation(_: &Object, _: Sel, _: id, _: NSInteger) -> NSDragOperation {
-    NSDragOperationCopy
+extern "C" fn source_operation(_: &Object, _: Sel, _: id, context: NSInteger) -> NSDragOperation {
+    if context == NSDraggingContextWithinApplication {
+        NSDragOperationCopy | NSDragOperationMove
+    } else {
+        NSDragOperationCopy
+    }
 }
 
 extern "C" fn source_ended(this: &Object, _: Sel, _: id, _: NSPoint, _: NSDragOperation) {
@@ -2475,12 +2483,37 @@ fn external_drag(info: id) -> Option<ExternalDrag> {
     })
 }
 
+fn local_file_drop(
+    state: &Mutex<MacWindowState>,
+    info: id,
+    submit: bool,
+) -> NSDragOperation {
+    // AppKit may narrow the source mask as modifiers change. Some input
+    // sources retain both bits and expose Option only on the current event.
+    let mask: NSDragOperation = unsafe { msg_send![info, draggingSourceOperationMask] };
+    let option = unsafe {
+        let app: id = msg_send![class!(NSApplication), sharedApplication];
+        let event: id = msg_send![app, currentEvent];
+        event != nil && event.modifierFlags().contains(NSEventModifierFlags::NSAlternateKeyMask)
+    };
+    let operations = crate::FileDropOptions {
+        copy: mask & NSDragOperationCopy != 0,
+        move_files: mask & NSDragOperationMove != 0 && !option,
+    };
+    let position = drag_event_position(state, info);
+    send_new_event(state, PlatformInput::FileDrop(FileDropEvent::Local {
+        position,
+        submit,
+        operations,
+    }))
+}
+
 extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
     let state = unsafe { get_window_state(this) };
-    if is_local_drag(dragging_info) {
-        return NSDragOperationCopy;
-    }
     state.lock().external_drag = None;
+    if is_local_drag(dragging_info) {
+        return local_file_drop(&state, dragging_info, false);
+    }
     let Some(offer) = external_drag(dragging_info) else {
         return NSDragOperationNone;
     };
@@ -2492,26 +2525,20 @@ extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDr
     state.lock().external_drag = Some(offer);
     let position = drag_event_position(&state, dragging_info);
     let entered = PlatformInput::FileDrop(FileDropEvent::Entered { position, paths });
-    if send_new_event(&state, entered) {
-        NSDragOperationCopy
-    } else {
-        NSDragOperationNone
-    }
+    send_new_event(&state, entered)
 }
 
 extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
     let state = unsafe { get_window_state(this) };
-    let local = is_local_drag(dragging_info);
-    if !local && (state.lock().external_drag.is_none() || !allows_copy(dragging_info)) {
+    if is_local_drag(dragging_info) {
+        return local_file_drop(&state, dragging_info, false);
+    }
+    if state.lock().external_drag.is_none() || !allows_copy(dragging_info) {
         return NSDragOperationNone;
     }
     let position = drag_event_position(&state, dragging_info);
     let pending = PlatformInput::FileDrop(FileDropEvent::Pending { position });
-    if send_new_event(&state, pending) || local {
-        NSDragOperationCopy
-    } else {
-        NSDragOperationNone
-    }
+    send_new_event(&state, pending)
 }
 
 extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
@@ -2523,7 +2550,10 @@ extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
 
 extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -> BOOL {
     let state = unsafe { get_window_state(this) };
-    if !is_local_drag(dragging_info) {
+    if is_local_drag(dragging_info) {
+        return (local_file_drop(&state, dragging_info, true) != NSDragOperationNone).to_objc();
+    }
+    {
         // A source can replace its offer or revoke copy while hovering.
         // Never submit the paths from an earlier pasteboard generation.
         let Some(offer) = state.lock().external_drag.take() else {
@@ -2535,7 +2565,8 @@ extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -
         }
     }
     let position = drag_event_position(&state, dragging_info);
-    send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Submit { position })).to_objc()
+    (send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Submit { position }))
+        != NSDragOperationNone).to_objc()
 }
 
 fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
@@ -2658,14 +2689,18 @@ async fn synthetic_drag(
     }
 }
 
-fn send_new_event(window_state_lock: &Mutex<MacWindowState>, e: PlatformInput) -> bool {
+fn send_new_event(window_state_lock: &Mutex<MacWindowState>, e: PlatformInput) -> NSDragOperation {
     let window_state = window_state_lock.lock().event_callback.take();
     if let Some(mut callback) = window_state {
         let result = callback(e);
         window_state_lock.lock().event_callback = Some(callback);
-        result.drop_target
+        match result.drop_target {
+            Some(crate::DropOperation::Copy) => NSDragOperationCopy,
+            Some(crate::DropOperation::Move) => NSDragOperationMove,
+            None => NSDragOperationNone,
+        }
     } else {
-        false
+        NSDragOperationNone
     }
 }
 

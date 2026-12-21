@@ -463,6 +463,7 @@ impl Interactivity {
     pub fn on_drop<T: 'static>(&mut self, listener: impl Fn(&T, &mut Window, &mut App) + 'static) {
         self.drop_listeners.push((
             TypeId::of::<T>(),
+            None,
             Box::new(move |dragged_value, window, cx| {
                 listener(dragged_value.downcast_ref().unwrap(), window, cx);
             }),
@@ -982,6 +983,23 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Prefer a move for matching values when the source permits one.
+    /// Read the chosen operation with [`Window::is_move_drop`] in the listener.
+    fn on_transfer<T: 'static>(
+        mut self,
+        move_if: impl Fn(&T) -> bool + 'static,
+        listener: impl Fn(&T, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.interactivity().drop_listeners.push((
+            TypeId::of::<T>(),
+            Some(Box::new(move |value| move_if(value.downcast_ref().unwrap()))),
+            Box::new(move |value, window, cx| {
+                listener(value.downcast_ref().unwrap(), window, cx);
+            }),
+        ));
+        self
+    }
+
     /// Use the given predicate to determine whether or not a drop event should be dispatched to this element
     /// The fluent API equivalent to [`Interactivity::can_drop`]
     fn can_drop(
@@ -1199,6 +1217,7 @@ pub(crate) type DragListener =
     Box<dyn Fn(&dyn Any, Point<Pixels>, &mut Window, &mut App) -> AnyView + 'static>;
 
 type DropListener = Box<dyn Fn(&dyn Any, &mut Window, &mut App) + 'static>;
+type MovePredicate = Box<dyn Fn(&dyn Any) -> bool>;
 
 type CanDropPredicate = Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> bool + 'static>;
 
@@ -1557,7 +1576,7 @@ pub struct Interactivity {
     pub(crate) key_up_listeners: Vec<KeyUpListener>,
     pub(crate) modifiers_changed_listeners: Vec<ModifiersChangedListener>,
     pub(crate) action_listeners: Vec<(TypeId, ActionListener)>,
-    pub(crate) drop_listeners: Vec<(TypeId, DropListener)>,
+    pub(crate) drop_listeners: Vec<(TypeId, Option<MovePredicate>, DropListener)>,
     pub(crate) can_drop_predicate: Option<CanDropPredicate>,
     pub(crate) click_listeners: Vec<ClickListener>,
     pub(crate) drag_listener: Option<(Arc<dyn Any>, DragListener)>,
@@ -2202,8 +2221,15 @@ impl Interactivity {
                         return;
                     }
                     let ty = drag.value.as_ref().type_id();
-                    let Some((_, listener)) = drop_listeners.iter().find(|(kind, _)| *kind == ty)
+                    if window.drop_target.is_some() {
+                        return;
+                    }
+                    let Some((_, move_if, listener)) = drop_listeners.iter().find(|(kind, _, _)| *kind == ty)
                     else {
+                        return;
+                    };
+                    let prefer_move = move_if.as_ref().is_some_and(|f| f(drag.value.as_ref()));
+                    let Some(operation) = window.drop_options.choose(prefer_move) else {
                         return;
                     };
                     // AppKit needs a cursor decision before mouse-up. Share
@@ -2218,12 +2244,12 @@ impl Interactivity {
                     {
                         return;
                     }
+                    window.drop_target = Some(operation);
                     if submit {
                         listener(value.as_ref(), window, cx);
                         window.refresh();
                         cx.stop_propagation();
                     }
-                    window.drop_target = true;
                 },
             ));
         }

@@ -871,7 +871,8 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
-    pub(crate) drop_target: bool,
+    pub(crate) drop_target: Option<crate::DropOperation>,
+    pub(crate) drop_options: crate::FileDropOptions,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
@@ -1274,7 +1275,8 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
-            drop_target: false,
+            drop_target: None,
+            drop_options: crate::FileDropOptions { copy: true, move_files: true },
             mouse_position,
             mouse_hit_test: HitTest::default(),
             modifiers,
@@ -1317,7 +1319,7 @@ pub(crate) struct DispatchEventResult {
     pub propagate: bool,
     pub default_prevented: bool,
     /// A drag hovered a matching destination or its drop handler ran.
-    pub drop_target: bool,
+    pub drop_target: Option<crate::DropOperation>,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -3830,6 +3832,12 @@ impl Window {
         self.platform_window.start_file_drag(paths, image)
     }
 
+    /// Inside a drop listener, whether this target was offered and chose a
+    /// move. The same choice supplies the platform's drag feedback.
+    pub fn is_move_drop(&self) -> bool {
+        self.drop_target == Some(crate::DropOperation::Move)
+    }
+
     /// Dispatch a mouse or keyboard event on the window.
     #[profiling::function]
     pub fn dispatch_event(
@@ -3846,7 +3854,16 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
-        self.drop_target = false;
+        self.drop_target = None;
+        self.drop_options = match &event {
+            PlatformInput::FileDrop(FileDropEvent::Local { operations, .. }) => *operations,
+            // The Mac backend identifies local drags explicitly. A Finder
+            // offer is copy-only. Other backends also use Pending and Submit
+            // to deliver a local drag, so retain the typed destination policy.
+            #[cfg(target_os = "macos")]
+            PlatformInput::FileDrop(_) => crate::FileDropOptions { copy: true, move_files: false },
+            _ => crate::FileDropOptions { copy: true, move_files: true },
+        };
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -3915,7 +3932,8 @@ impl Window {
                         modifiers: Modifiers::default(),
                     })
                 }
-                FileDropEvent::Pending { position } => {
+                FileDropEvent::Pending { position }
+                | FileDropEvent::Local { position, submit: false, .. } => {
                     self.mouse_position = position;
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
@@ -3923,7 +3941,8 @@ impl Window {
                         modifiers: Modifiers::default(),
                     })
                 }
-                FileDropEvent::Submit { position } => {
+                FileDropEvent::Submit { position }
+                | FileDropEvent::Local { position, submit: true, .. } => {
                     cx.activate(true);
                     self.mouse_position = position;
                     PlatformInput::MouseUp(MouseUpEvent {
@@ -3981,6 +4000,7 @@ impl Window {
             PlatformInput::FileDrop(
                 FileDropEvent::Entered { position, .. }
                 | FileDropEvent::TextEntered { position, .. }
+                | FileDropEvent::Local { position, .. }
                 | FileDropEvent::Pending { position }
                 | FileDropEvent::Submit { position },
             ) => *position = *position / scale,

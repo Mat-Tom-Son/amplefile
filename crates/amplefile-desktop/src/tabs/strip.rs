@@ -318,12 +318,13 @@ impl FileTabs {
                 // AppKit reports acceptance from registered drop types.
                 // A special tab accepts tab reordering, never a file transfer.
                 let tab = tab.when(accepts_file_drop, |tab| {
-                    tab.on_drop(cx.listener(
-                        move |tabs, drag: &crate::transfers::Dragged, w, cx| {
+                    tab.on_transfer(
+                        crate::transfers::Dragged::move_on_drop,
+                        cx.listener(move |tabs, drag: &crate::transfers::Dragged, w, cx| {
                             cx.stop_propagation();
-                            tabs.transfer_to_tab(tab_id, drag.paths(), drag.move_on_drop(), w, cx);
-                        },
-                    ))
+                            tabs.transfer_to_tab(tab_id, drag.paths(), w.is_move_drop(), w, cx);
+                        }),
+                    )
                     .on_drop(cx.listener(
                         move |tabs, paths: &gpui::ExternalPaths, w, cx| {
                             cx.stop_propagation();

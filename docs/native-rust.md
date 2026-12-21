@@ -263,7 +263,7 @@ Rename and New Connected Folder open in the file window with the Name field focu
 
 File-window notices stack in dismissible cards centered over the file list. A green check marks a success. An error gets a red edge and stays visible longer. The timer pauses while the pointer is over a card. A dismissed or expired folder warning stays dismissed until the problem changes or clears. The card's accessible alert announces an error, and the status card announces ordinary notices and successes. The transfer strip above the path bar shows progress and Stop while a copy or move is still running.
 
-On macOS, a file’s **Open With** opens the system app chooser in Applications. AmpleFile rechecks the selected file before opening it with the chosen app. Copy and paste use Finder file URLs. Cut is local to AmpleFile and tied to the current pasteboard selection. Dragging out to another app offers a copy. Switching between Icons and List keeps the selection in view.
+On macOS, a file’s **Open With** opens the system app chooser in Applications. AmpleFile rechecks the selected file before opening it with the chosen app. Copy and paste use Finder file URLs. Cut is local to AmpleFile and tied to the current pasteboard selection. Dragging out to another app offers a copy. In AmpleFile, hold Option while dropping on a folder to copy the selection. Dragging from Recents always makes a copy. Switching between Icons and List keeps the selection in view.
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 

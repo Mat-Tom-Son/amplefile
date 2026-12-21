@@ -370,7 +370,9 @@ other surface.
   link, and a nested Connected Folder never drags. A link drags as the link
   itself. A drop whose names are taken asks first, as a paste does. The Rust
   preview offers local file URLs to other Mac apps as copies. A drag within
-  AmpleFile follows its usual move rules. On Linux an outbound drag offers
+  AmpleFile follows its usual move rules. In the Mac preview, hold Option
+  when dropping in another folder to make a copy. A file dragged from
+  Recents always copies. On Linux an outbound drag offers
   the selected local paths to the receiving app, which controls the accepted action.
 - **Show Hidden Files:** the View menu's **Show Hidden Files** (⇧⌘.)
   shows what Finder hides (names starting with a period, Finder's

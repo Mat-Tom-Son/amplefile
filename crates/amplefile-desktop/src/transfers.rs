@@ -187,12 +187,27 @@ impl FileManager {
         cx.notify()
     }
 }
+#[derive(Default)]
+struct DragSelection {
+    paths: Vec<PathBuf>,
+    can_move: bool,
+}
+
+impl DragSelection {
+    // A drag can cross windows and tabs. Decide once at its source so
+    // Recents stays copy-only and hover never walks a large selection.
+    fn new(paths: Vec<PathBuf>, origin: Option<SpecialPlace>) -> Self {
+        let can_move = crate::file_actions::selection_parent(origin, &paths).is_some();
+        Self { paths, can_move }
+    }
+}
+
 #[derive(Clone)]
 pub struct Dragged {
     path: PathBuf,
     manager: WeakEntity<FileManager>,
     origin: Option<SpecialPlace>,
-    files: std::rc::Rc<std::cell::RefCell<Vec<PathBuf>>>,
+    files: Rc<RefCell<DragSelection>>,
 }
 impl Dragged {
     pub fn from_row(
@@ -239,19 +254,33 @@ impl Dragged {
         };
         #[cfg(target_os = "macos")]
         let label = (!window.start_file_drag(&paths, None)).then_some(label);
-        self.files.replace(paths);
+        self.files.replace(DragSelection::new(paths, self.origin));
         cx.new(|_| DragLabel(label))
     }
-    // A drag can cross windows and tabs. A Recents export stays a copy
-    // even if the source view navigates to a folder during the drag.
     pub(super) fn move_on_drop(&self) -> bool {
-        crate::file_actions::selection_parent(self.origin, &self.files.borrow()).is_some()
+        self.files.borrow().can_move
     }
 
     pub(super) fn paths(&self) -> Vec<PathBuf> {
-        self.files.borrow().clone()
+        self.files.borrow().paths.clone()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_ordinary_sibling_files_offer_a_move() {
+        let siblings = vec![PathBuf::from("/one/a"), PathBuf::from("/one/b")];
+        assert!(DragSelection::new(siblings.clone(), None).can_move);
+        assert!(!DragSelection::new(siblings, Some(SpecialPlace::Recents)).can_move);
+        let mixed = vec![PathBuf::from("/one/a"), PathBuf::from("/two/b")];
+        assert!(!DragSelection::new(mixed, None).can_move);
+        assert!(!DragSelection::new(Vec::new(), None).can_move);
+    }
+}
+
 pub struct DragLabel(Option<String>);
 impl Render for DragLabel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -291,16 +320,13 @@ pub fn destination<E: gpui::InteractiveElement>(
 ) -> E {
     let outside = destination.clone();
     element
-        .on_drop(cx.listener(move |this, drag: &Dragged, w, cx| {
-            cx.stop_propagation();
-            this.review_transfer(
-                drag.paths(),
-                destination.clone(),
-                drag.move_on_drop(),
-                w,
-                cx,
-            )
-        }))
+        .on_transfer(
+            Dragged::move_on_drop,
+            cx.listener(move |this, drag: &Dragged, w, cx| {
+                cx.stop_propagation();
+                this.review_transfer(drag.paths(), destination.clone(), w.is_move_drop(), w, cx)
+            }),
+        )
         .on_drop(
             cx.listener(move |this, paths: &gpui::ExternalPaths, w, cx| {
                 cx.stop_propagation();
