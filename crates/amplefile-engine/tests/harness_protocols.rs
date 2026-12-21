@@ -8,7 +8,7 @@ use std::{
     collections::HashMap,
     env, fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -45,6 +45,23 @@ fn background_fixture_gate(name: &str) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+// Catalog queries probe every harness. An omitted program falls back to
+// the developer's installed executable, even with a private HOME.
+fn catalog_programs(state: &Path, available: &[Harness]) -> HashMap<Harness, PathBuf> {
+    let peer = env::current_exe().unwrap();
+    let mut programs = HashMap::new();
+    for harness in Harness::ALL {
+        let path = if available.contains(&harness) {
+            peer.clone()
+        } else {
+            state.join("missing").join(harness.id())
+        };
+        programs.insert(harness, path);
+    }
+    programs
+}
+
 fn request(cwd: &Path, harness: Harness, msg: &str) -> TurnRequest {
     TurnRequest {
         id: Uuid::new_v4(),
@@ -815,12 +832,8 @@ fn runtime_permissions_private() {
     fs::create_dir(&cwd).unwrap();
     let state = root.join("state");
     let pin = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
-    let bin = env::current_exe().unwrap();
-    let engine = Engine::open_with_programs(
-        &state,
-        HashMap::from([(Harness::ClaudeCode, bin.clone()), (Harness::Codex, bin)]),
-    )
-    .unwrap();
+    let programs = catalog_programs(&state, &[Harness::ClaudeCode, Harness::Codex]);
+    let engine = Engine::open_with_programs(&state, programs).unwrap();
     let home = root.join(".claude");
     for (mask, personal, remote, mode) in [
         ("", json!({}), json!({}), "bypassPermissions"),
@@ -1626,7 +1639,7 @@ fn automatic_delivery_suite() {
     fs::create_dir(&notes).unwrap();
     let owner = amplefile_core::Registry::connect(&state, &docs).unwrap();
     let target = amplefile_core::Registry::connect(&state, &notes).unwrap();
-    let paths = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let paths = catalog_programs(&state, &[Harness::Codex]);
     let engine = Engine::open_with_programs(&state, paths.clone()).unwrap();
     engine
         .choose_model(
@@ -1744,11 +1757,8 @@ fn manual_agent_delivery_suite() {
     let folder = scratch.path().join("Notes");
     fs::create_dir(&folder).unwrap();
     let notes = amplefile_core::Registry::connect(&state, &folder).unwrap();
-    let engine = Engine::open_with_programs(
-        &state,
-        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
-    )
-    .unwrap();
+    let programs = catalog_programs(&state, &[Harness::Codex]);
+    let engine = Engine::open_with_programs(&state, programs).unwrap();
     fs::write(
         state.join("requests/settings.json"),
         r#"{"continuationsEnabled":false}"#,
