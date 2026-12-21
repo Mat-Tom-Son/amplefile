@@ -207,6 +207,41 @@ fn ocr_reads_a_real_picture_and_raster_only_pdf() {
 }
 
 #[test]
+fn isolated_barcodes_and_tiled_patterns_do_not_supply_search_words() {
+    let mut bars = image::GrayImage::from_pixel(860, 360, image::Luma([255]));
+    for i in 0..64 {
+        for x in 34 + 11 * i..37 + 11 * i + i % 7 {
+            for y in 44..120 {
+                bars.put_pixel(x, y, image::Luma([0]));
+            }
+        }
+    }
+    let mut tiles = image::GrayImage::from_pixel(860, 360, image::Luma([255]));
+    for y in (22..300).step_by(40) {
+        for x in (34..800).step_by(40) {
+            if (x / 40 + y / 40) % 2 == 0 {
+                for row in y..=y + 40 {
+                    for column in x..=x + 40 {
+                        tiles.put_pixel(column, row, image::Luma([0]));
+                    }
+                }
+            }
+        }
+    }
+    for page in [&bars, &tiles] {
+        for frame in [page.clone(), image::imageops::rotate90(page)] {
+            let mut bytes = Cursor::new(Vec::new());
+            frame.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            let report = read("picture", &bytes.into_inner(), true);
+            assert_eq!(report["outcome"], "read");
+            assert_eq!(report["passages"], serde_json::json!([]));
+            // The reader omits the flag when no second pass is needed.
+            assert!(report.get("try_labels").is_none());
+        }
+    }
+}
+
+#[test]
 fn multiple_printed_lines_survive_picture_and_scanned_page_recognition() {
     let line = image::load_from_memory(INVOICE).unwrap().to_luma8();
     let (width, height) = (line.width(), line.height() * 2);

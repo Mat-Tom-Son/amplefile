@@ -5,6 +5,9 @@ use super::{
 use serde_json::json;
 use std::io::Cursor;
 
+#[path = "patterns.rs"]
+mod patterns;
+
 fn picture_text(bytes: &[u8], ocr: &mut Ocr) -> Result<String, Outcome> {
     let gray = image::DynamicImage::ImageRgb8(picture_pixels(bytes)?).into_luma8();
     ocr.recognize(&gray, gray.width() as usize, gray.height() as usize)
@@ -58,6 +61,10 @@ pub fn picture(bytes: &[u8], ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
     let pixels = picture_pixels(bytes)?;
     let (w, h) = pixels.dimensions();
     let gray = image::DynamicImage::ImageRgb8(pixels).into_luma8();
+    if patterns::bare_pattern(&gray, w as usize) {
+        // No words to index. A second pass for labels would see the same bars.
+        return Ok(Report::outcome(Outcome::Read));
+    }
     let text = ocr
         .recognize_picture(&gray, w as usize, h as usize)
         .ok_or(Outcome::Damaged)?;
