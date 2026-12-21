@@ -57,7 +57,7 @@ impl Staged {
                 &dest.dir,
             )?
         } else {
-            Stage::new(&dest.dir)?
+            Stage::for_copy(&dest.dir)?
         };
         let path = dest
             .path

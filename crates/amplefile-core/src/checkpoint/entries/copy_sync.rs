@@ -2,7 +2,37 @@
 //! remove a source continue to sync each entry independently.
 use super::*;
 
+// An I/O error can come from either end of a copy, including the final flush.
+// Give the person a next step without attributing it to the wrong drive.
+pub(super) fn copy_error(error: crate::CoreError) -> crate::CoreError {
+    use rustix::io::Errno;
+    let crate::CoreError::Io(cause) = error else {
+        return error;
+    };
+    // A detached volume can also appear as a missing directory entry.
+    // Only translate raw system errors. Keep domain messages for named items.
+    match cause.raw_os_error().map(Errno::from_raw_os_error) {
+        Some(
+            Errno::IO
+            | Errno::NXIO
+            | Errno::NODEV
+            | Errno::STALE
+            | Errno::NOTCONN
+            | Errno::NOENT
+            | Errno::NOTDIR
+            | Errno::NOSPC
+            | Errno::DQUOT
+            | Errno::ROFS,
+        ) => EntryProblem::CopyStorage(cause).into(),
+        _ => cause.into(),
+    }
+}
+
 impl Stage {
+    pub(super) fn for_copy(parent: &OwnedFd) -> crate::CoreResult<Self> {
+        Self::new(parent).map_err(copy_error)
+    }
+
     pub(super) fn copy_and_sync<T>(
         &self,
         copy: impl FnOnce(&FileSync) -> crate::CoreResult<T>,
@@ -12,12 +42,70 @@ impl Stage {
             self.verify_location()?;
             Ok(result)
         })
+        .map_err(copy_error)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_stage_preserves_the_io_cause_and_discards_its_copy() -> crate::CoreResult<()> {
+        use rustix::io::Errno;
+        use std::error::Error;
+
+        let folder = tempfile::tempdir()?;
+        let parent = root_dir(folder.path())?;
+        for (code, detail) in [
+            (Errno::IO, "source and destination drives"),
+            (Errno::NXIO, "source and destination drives"),
+            (Errno::NODEV, "source and destination drives"),
+            (Errno::STALE, "source and destination drives"),
+            (Errno::NOTCONN, "source and destination drives"),
+            (Errno::NOENT, "still in place"),
+            (Errno::NOTDIR, "still in place"),
+            (Errno::NOSPC, "Free up space"),
+            (Errno::DQUOT, "Free up space"),
+            (Errno::ROFS, "read-only"),
+        ] {
+            let stage = Stage::new(&parent)?;
+            let path = folder.path().join(&stage.name);
+            let error = stage
+                .copy_and_sync::<()>(|_| {
+                    std::fs::write(path.join("part"), b"unfinished")?;
+                    Err(code.into())
+                })
+                .unwrap_err();
+            assert!(error.to_string().contains(detail), "{code:?}: {error}");
+            assert_eq!(error.kind(), io::Error::from(code).kind());
+            let cause = error
+                .source()
+                .and_then(Error::source)
+                .and_then(|source| source.downcast_ref::<io::Error>());
+            assert_eq!(
+                cause.and_then(io::Error::raw_os_error),
+                Some(code.raw_os_error())
+            );
+            drop(stage);
+            assert!(!path.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unrelated_copy_errors_keep_their_specific_diagnostic() {
+        use rustix::io::Errno;
+        for code in [Errno::ACCESS, Errno::XDEV, Errno::EXIST] {
+            let error = copy_error(code.into());
+            assert_eq!(error.raw_os_error(), Some(code.raw_os_error()));
+        }
+        let named =
+            crate::CoreError::with_kind(io::ErrorKind::NotFound, "Cannot find “Roster.csv”.");
+        assert_eq!(copy_error(named).to_string(), "Cannot find “Roster.csv”.");
+        let cancelled = crate::CoreError::with_kind(io::ErrorKind::Interrupted, "Stopped.");
+        assert_eq!(copy_error(cancelled).to_string(), "Stopped.");
+    }
 
     #[test]
     fn a_replaced_stage_cannot_finish_a_batch() -> crate::CoreResult<()> {

@@ -743,7 +743,7 @@ On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → U
 
 Copy and move operations that run for at least 600 ms show progress above the path bar. The strip shows the current item and counts as the Engine stages the transfer. Stop can cancel a staged copy before publication or interrupt a same-volume move between items. A completed move remains eligible for Undo, including the completed portion of a stopped move.
 
-On local APFS volumes, an ordinary copy synchronizes each new file and directory in its private staging folder. The Engine verifies that they share the staging device, then requests a full drive flush on the open staging directory before publishing any item. A failed check or flush stops publication. Moves that may release an original retain per-entry synchronization, as do copies on other filesystems.
+On local APFS volumes, an ordinary copy synchronizes each new file and directory in its private staging folder. The Engine verifies that they share the staging device, then requests a full drive flush on the open staging directory before publishing any item. A failed check or flush stops publication. Copy errors distinguish a full or read-only destination from missing items and lost drive access. Moves that may release an original retain per-entry synchronization, as do copies on other filesystems.
 
 Recents uses Name, Date Modified and Where columns. Search filters Recents by name. Return opens the selected file in its default app. Folder Search groups name matches before text matches, counts a path once, and pauses after 10,000 results per run. Keep Searching resumes the saved cursor. A Connected Folder's Search can send the query to its Worker in a new Chat.
 

@@ -794,7 +794,7 @@ fn copy_batch<T>(
         return Err(invalid("Choose at least one source to copy.").into());
     }
     let pinned = fs::fstat(parent)?;
-    let mut stage = Stage::new(parent)?;
+    let mut stage = Stage::for_copy(parent)?;
 
     let mut copied = vec![];
     let mut counts = CopyCounts::default();

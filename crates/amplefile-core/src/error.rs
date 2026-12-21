@@ -302,6 +302,7 @@ pub(crate) enum EntryProblem {
     NameNotAllowed,
     NameReservedByWindows,
     ImageNameOccupied(std::path::PathBuf),
+    CopyStorage(io::Error),
     RolledBackCopyChanged(io::Error),
     RolledBackEditPreserved(io::Error),
     StagedMaterialPreserved {
@@ -328,6 +329,18 @@ impl fmt::Display for EntryProblem {
                 "{} already exists. Choose a new image file name.",
                 path.display()
             ),
+            Self::CopyStorage(error) => f.write_str(match error.kind() {
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => {
+                    "A file or folder couldn’t be reached during the copy. Check that the items are still in place and the source and destination drives are connected."
+                }
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+                    "There isn’t enough space to finish copying. Free up space on the destination drive or choose another folder."
+                }
+                io::ErrorKind::ReadOnlyFilesystem => {
+                    "The destination is read-only. Choose a folder you can write to."
+                }
+                _ => "AmpleFile couldn’t finish copying. Check that the source and destination drives are connected and working.",
+            }),
             Self::RolledBackCopyChanged(error) => write!(
                 f,
                 "{error}. A copied item changed before rollback and was preserved."
@@ -363,9 +376,9 @@ impl fmt::Display for EntryProblem {
 impl std::error::Error for EntryProblem {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::RolledBackCopyChanged(error) | Self::RolledBackEditPreserved(error) => {
-                Some(error)
-            }
+            Self::CopyStorage(error)
+            | Self::RolledBackCopyChanged(error)
+            | Self::RolledBackEditPreserved(error) => Some(error),
             Self::StagedMaterialPreserved { source, .. } => Some(source),
             _ => None,
         }
@@ -375,6 +388,7 @@ impl std::error::Error for EntryProblem {
 impl From<EntryProblem> for CoreError {
     fn from(problem: EntryProblem) -> Self {
         match problem {
+            EntryProblem::CopyStorage(ref error) => Self::with_kind(error.kind(), problem),
             EntryProblem::NameLength(_)
             | EntryProblem::NameNotAllowed
             | EntryProblem::NameReservedByWindows

@@ -402,7 +402,7 @@ pub(super) fn prepare_verified_copy_with_progress(
         destination: (crate::portable::device(&outroot), outroot.st_ino),
         progress,
     };
-    copy_tree(&policy, src, s, dst, d, 0)?;
+    copy_tree(&policy, src, s, dst, d, 0).map_err(super::copy_sync::copy_error)?;
     Pair { src, s, dst, d }.verify(0, preserve_attributes)?;
     if fingerprint(src, s)? != original {
         return Err(invalid("The source changed before publication.").into());
@@ -469,7 +469,7 @@ pub(super) fn move_witnessed(
         Err(e) if e.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) => {}
         Err(e) => return Err(e),
     }
-    let dest_stage = Stage::new(dst)?;
+    let dest_stage = Stage::for_copy(dst)?;
     let (original, destination_stamp) = prepare_verified_copy_with_progress(
         src,
         s,
