@@ -45,6 +45,8 @@ distribution lane. The app-only candidate omits its updater configuration.
 
 The native package verifier checks every program and framework as described in [Rust on Apple silicon](native-macos.md#what-goes-in-the-bundle). Its installed CLI probe uses temporary profile data and the Engine materializes the Computer helper twice without running it. The archive helper accepts the sealed app and generates disk images, ZIP files, blockmaps and update metadata. It does not sign or publish.
 
+To recheck a built app without repackaging, run `npm run desktop:verify:packaged-assets -- --channel distribution`. Use `--channel candidate` for the signed app-only build or `--channel smoke` for Local Smoke. You can pass `--package-dir` with a bundle or its enclosing directory. Native verification defaults to distribution, recognizes the standard `out/mac-rc` candidate path and accepts `AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD=1` for smoke. Signed checks use the [signing configuration](#signing-configuration). To inspect an Electron reference bundle, pass its path without a channel.
+
 The search index and Engine sections document the Electron reference built by `desktop:prepare`. Their Node, ASAR, renderer and PDF.js details apply to that reference. The Rust build compiles its own native reader and embedding worker, and verifies its copy of the same Smart Search weights.
 
 ## The search index's model and runtime
@@ -338,7 +340,7 @@ Do not diagnose this with `security find-generic-password ... -g`: `-g` requests
 - `crates/amplefile-platform/src/mac_update` reads the feed, validates downloads and bridges to Squirrel.Mac. `crates/amplefile-desktop/src/mac_updates.rs` owns the update UI.
 - `scripts/mac-release-feed.cjs`: the repository the packaged app checks for updates and a release is published to, for the builder configuration, every release script, and the website.
 - `desktop/src/renderer-protocol.ts`: where the renderer build lives and how the internal scheme serves it.
-- `scripts/verify-packaged-app-assets.mjs`: packaged layout, fuses, and ASAR integrity; `scripts/verify-packaged-renderer.mjs` is its check that the archive holds the renderer build.
+- `scripts/verify-packaged-app-assets.mjs` selects the native Mac verifier or checks the Electron reference bundle, including its fuses and ASAR integrity.
 - `scripts/generate-dmg-background.mjs`: installer-only DMG artwork under ignored build output.
 - `scripts/build-mac-release-candidate.mjs`: app-only signed/notarized interactive release candidate.
 - `scripts/verify-mac-release-candidate.mjs`: signature, hardened-runtime, staple, Gatekeeper, identity, version, and architecture verification for the app-only candidate.

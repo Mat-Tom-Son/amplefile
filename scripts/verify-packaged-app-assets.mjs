@@ -2,6 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { loadEnvFile } from "node:process";
+import { parseArgs } from "node:util";
+import { macAssetTarget } from "./mac-native/config.mjs";
 import { enginePackageDigest } from "./engine-package.mjs";
 import { fileURLToPath } from "node:url";
 import { extractFile, listPackage } from "@electron/asar";
@@ -22,15 +25,39 @@ const WasmTrapHandlersFuse = 8;
 const fuseDisabled = "0".charCodeAt(0);
 const fuseEnabled = "1".charCodeAt(0);
 
-const packageDirArgument = readArgument("--package-dir");
-const packageDir = packageDirArgument ? resolve(rootDir, packageDirArgument) : findPackageDir();
+const { values } = parseArgs({ options: {
+  platform: { type: "string" }, "package-dir": { type: "string" }, channel: { type: "string", multiple: true },
+} });
+if (values.channel?.length > 1) throw new Error("Choose one Mac verification channel.");
+const channel = values.channel?.[0];
+const packageDir = values["package-dir"]
+  ? resolve(rootDir, values["package-dir"])
+  : channel === undefined ? findPackageDir() : null;
+const packagedPlatform = values.platform ?? (packageDir ? inferPackagedPlatform(packageDir) : process.platform);
+if (channel !== undefined && packagedPlatform !== "darwin") throw new Error("Mac channels require --platform darwin.");
+if (packagedPlatform === "darwin") {
+  const target = macAssetTarget(packageDir, channel);
+  if (target) {
+    if (!existsSync(target.app)) throw new Error(`Missing ${target.channel} app at ${target.app}. Check --channel and --package-dir.`);
+    if (target.channel !== "smoke") {
+      for (const file of [".env", ".env.macos.local"]) {
+        const path = join(rootDir, file);
+        if (existsSync(path)) loadEnvFile(path);
+      }
+    }
+    const { verifyNativeApp } = await import("./mac-native/verify.mjs");
+    await verifyNativeApp(target);
+    console.log(`Verified native Mac ${target.channel} app at ${target.app}.`);
+    process.exit(0);
+  }
+}
+
 if (!packageDir) {
   console.error(`${identity.productName} package verification failed: no unpacked app was found under out/.`);
   process.exit(1);
 }
 if (!existsSync(packageDir)) failures.push(`Packaged app directory does not exist: ${packageDir}.`);
 
-const packagedPlatform = readArgument("--platform") ?? inferPackagedPlatform(packageDir);
 const macAppBundleName = process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD === "1"
   ? `${identity.macSmokeProductName}.app`
   : `${identity.productName}.app`;
@@ -264,11 +291,6 @@ function findPackageDir() {
 function inferPackagedPlatform(packagePath) {
   if (packagePath.endsWith(".app") || existsSync(join(packagePath, `${identity.productName}.app`)) || existsSync(join(packagePath, `${identity.macSmokeProductName}.app`))) return "darwin";
   return process.platform;
-}
-
-function readArgument(name) {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
 function assertPath(path, label) {

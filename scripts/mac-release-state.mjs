@@ -33,6 +33,16 @@ export function releaseStatePath(rootDir, productName) {
   return join(rootDir, "out", "builder", `${productName}-mac-release-state.json`);
 }
 
+export function releaseArtifactPaths({ productName, version, arch }) {
+  const stem = `out/builder/${productName}-${version}-mac-${arch}`;
+  const dmg = `${stem}.dmg`;
+  const stable = [`${stem}.zip`, `${stem}.zip.blockmap`];
+  const finalized = [dmg, `${dmg}.blockmap`, "out/builder/latest-mac.yml"];
+  const manifest = ["json", "txt"].map(ext => `out/builder/${productName}-mac-release-manifest.${ext}`);
+  const verified = [...stable, ...finalized, ...manifest, "out/builder/SHA256SUMS-mac.txt"];
+  return { dmg, stable, finalized, manifest, verified };
+}
+
 export async function computeReleaseFingerprint(rootDir, descriptor) {
   const hash = createHash("sha256");
   hash.update(`${JSON.stringify(normalizeDescriptor(descriptor))}\n`);
@@ -54,7 +64,8 @@ export async function readReleaseState(path) {
   if (parsed.schemaVersion !== MAC_RELEASE_STATE_SCHEMA) {
     throw new Error(`Unsupported macOS release state schema ${parsed.schemaVersion ?? "missing"} in ${path}.`);
   }
-  if (!parsed.descriptor || typeof parsed.descriptor !== "object" || !parsed.stages || typeof parsed.stages !== "object") {
+  if (!parsed.descriptor || typeof parsed.descriptor !== "object" || parsed.productName !== parsed.descriptor.productName
+    || !parsed.stages || typeof parsed.stages !== "object") {
     throw new Error(`Malformed macOS release state in ${path}.`);
   }
   if (typeof parsed.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(parsed.fingerprint)) {
@@ -63,8 +74,10 @@ export async function readReleaseState(path) {
   let foundIncompleteStage = false;
   for (const stage of MAC_RELEASE_STAGES) {
     const result = parsed.stages[stage];
-    const completed = result && typeof result === "object" && typeof result.completedAt === "string";
-    if (!completed) foundIncompleteStage = true;
+    if (result?.completedAt != null && (typeof result.completedAt !== "string" || !Number.isFinite(Date.parse(result.completedAt)))) {
+      throw new Error(`Malformed macOS release stage ${stage} in ${path}.`);
+    }
+    if (!result?.completedAt) foundIncompleteStage = true;
     else if (foundIncompleteStage) throw new Error(`Out-of-order macOS release stages in ${path}.`);
   }
   return parsed;
@@ -88,7 +101,7 @@ export async function captureArtifactReceipt(rootDir, paths) {
   for (const path of paths) {
     const absolutePath = resolveInsideRoot(rootDir, path);
     const info = await lstat(absolutePath).catch(() => null);
-    if (!info?.isFile() || info.size === 0) throw new Error(`Cannot checkpoint missing release artifact ${absolutePath}.`);
+    if (!info?.isFile() || info.size === 0) throw new Error(`Missing or empty release artifact ${absolutePath}.`);
     files[relative(rootDir, absolutePath)] = {
       bytes: info.size,
       sha256: await sha256File(absolutePath),
@@ -97,17 +110,53 @@ export async function captureArtifactReceipt(rootDir, paths) {
   return files;
 }
 
-export async function assertArtifactReceipt(rootDir, receipt) {
-  if (!receipt || typeof receipt !== "object" || !Object.keys(receipt).length) {
-    throw new Error("The resumable macOS release checkpoint has no artifact receipt.");
+class ChangedArtifact extends Error {
+  constructor(path, kind) {
+    super(`Checkpointed release artifact changed ${kind} at ${path}.`);
+    this.path = path;
   }
-  for (const [path, expected] of Object.entries(receipt)) {
-    const absolutePath = resolveInsideRoot(rootDir, path);
-    const info = await lstat(absolutePath).catch(() => null);
-    if (!info?.isFile()) throw new Error(`Checkpointed release artifact is missing: ${absolutePath}.`);
-    if (info.size !== expected.bytes) throw new Error(`Checkpointed release artifact changed size: ${absolutePath}.`);
-    const actual = await sha256File(absolutePath);
-    if (actual !== expected.sha256) throw new Error(`Checkpointed release artifact changed contents: ${absolutePath}.`);
+}
+
+export async function assertArtifactReceipt(rootDir, receipt, paths = Object.keys(receipt ?? {})) {
+  const valid = (entry) => Number.isSafeInteger(entry?.bytes) && entry.bytes > 0
+    && typeof entry.sha256 === "string" && /^[0-9a-f]{64}$/.test(entry.sha256);
+  if (!paths.length || Object.keys(receipt ?? {}).length !== paths.length || paths.some(path => !valid(receipt[path]))) {
+    throw new Error("The macOS release checkpoint has an incomplete or malformed artifact receipt.");
+  }
+  // Require all files even if an interrupted finalizer changed the DMG.
+  const current = await captureArtifactReceipt(rootDir, paths);
+  for (const path of paths) {
+    if (current[path].bytes !== receipt[path].bytes) throw new ChangedArtifact(path, "size");
+    if (current[path].sha256 !== receipt[path].sha256) throw new ChangedArtifact(path, "contents");
+  }
+}
+
+export async function validateResumeCheckpoint(rootDir, state, { verifyApp, verifyInterruptedDmg }) {
+  const { stages, descriptor } = state;
+  if (!stages.prepare?.completedAt) throw new Error("The macOS release checkpoint has no completed preparation.");
+  if (!stages.package?.completedAt) return;
+  await verifyApp();
+  const paths = releaseArtifactPaths(descriptor);
+  if (stages.verify?.completedAt) {
+    await assertArtifactReceipt(rootDir, stages.verify.receipt, paths.verified);
+    return;
+  }
+  await assertArtifactReceipt(rootDir, stages.package.stableReceipt, paths.stable);
+  if (stages.finalize?.completedAt) {
+    await assertArtifactReceipt(rootDir, stages.finalize.receipt, paths.finalized);
+    if (stages.manifest?.completedAt) await assertArtifactReceipt(rootDir, stages.manifest.receipt, paths.manifest);
+    return;
+  }
+  try {
+    await assertArtifactReceipt(rootDir, stages.package.preFinalizeReceipt, paths.finalized);
+  } catch (error) {
+    // Only the finalizer can replace the DMG and refresh its blockmap and metadata.
+    if (!stages["packaged-assets"]?.completedAt || !(error instanceof ChangedArtifact) || error.path !== paths.dmg) throw error;
+    try {
+      await verifyInterruptedDmg(join(rootDir, paths.dmg));
+    } catch (cause) {
+      throw new Error(`${error.message} The DMG signature check failed. ${cause.message}`, { cause });
+    }
   }
 }
 
@@ -140,7 +189,7 @@ export function formatDuration(milliseconds) {
   return `${minutes}m ${remainingSeconds}s`;
 }
 
-export function summarizeReleaseState(state) {
+export function summarizeReleaseState(state, compatible = false) {
   if (!state) return ["No resumable macOS release checkpoint exists."];
   const lines = [
     `${state.productName} ${state.descriptor.version} macOS ${state.descriptor.arch} release checkpoint`,
@@ -148,12 +197,15 @@ export function summarizeReleaseState(state) {
   ];
   for (const stage of MAC_RELEASE_STAGES) {
     const result = state.stages?.[stage];
+    if (!result?.completedAt && !compatible) break;
     const duration = result?.durationMs === undefined ? "" : ` (${formatDuration(result.durationMs)})`;
     lines.push(`${result?.completedAt ? "done" : "next"}  ${stage}${duration}`);
     if (!result?.completedAt) break;
   }
-  const next = nextIncompleteStage(state);
-  lines.push(next ? `Resume at: ${next}` : "Release artifacts are fully built and verified; publication is the next operation.");
+  if (compatible) {
+    const next = nextIncompleteStage(state);
+    lines.push(next ? `Resume at ${next}.` : "All local build stages are complete and the recorded artifacts match.");
+  }
   return lines;
 }
 

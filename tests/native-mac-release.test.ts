@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { computeReleaseFingerprint } from "../scripts/mac-release-state.mjs";
 import { LOCAL_VERIFICATION_STAGES } from "../scripts/local-release-verification.mjs";
 import { readNativeUpdateFeed } from "../scripts/verify-mac-feed.mjs";
 import { releaseNotes } from "../scripts/mac-release-publication.mjs";
-import { identity, macTarget, minimum, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
+import { identity, macAssetTarget, macTarget, minimum, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
 import { distributionArguments, normalizeBundlePermissions, updaterSource, verifyUpdaterSource } from "../scripts/mac-native/build.mjs";
 import {
   bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity,
@@ -108,6 +108,37 @@ test("the package, CLI and smoke profile cannot impersonate one another", () => 
   assert.throws(() => macTarget("distribution", "x64"), /Apple silicon/);
   const names = [signed.name, ...nestedPrograms].map(s => s.toLowerCase());
   assert.equal(new Set(names).size, names.length, "physical programs collide on a case-insensitive volume");
+});
+
+test("standalone asset verification selects the requested Mac channel before inspecting the app", async t => {
+  const select = (directory?: string, channel?: string, env = {}) => macAssetTarget(directory, channel, env, "arm64");
+  const unsigned = { AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD: "1" };
+  assert.deepEqual(select(), signed);
+  for (const target of [signed, candidate, smoke]) assert.deepEqual(select(undefined, target.channel), target);
+  for (const directory of [candidate.folder, dirname(candidate.app), candidate.app]) {
+    assert.deepEqual(select(directory), candidate);
+  }
+  assert.equal(select(candidate.app, "distribution").channel, "distribution");
+  assert.equal(select(candidate.app, undefined, { AMPLEFILE_MAC_RELEASE_BUILD: "1" }).channel, "distribution");
+  assert.deepEqual(select(undefined, undefined, unsigned), smoke);
+  assert.equal(select(smoke.app).channel, "distribution");
+  assert.throws(() => select(undefined, "unknown"), /channel/);
+  assert.throws(() => select(undefined, "distribution", unsigned), /Conflicting/);
+  assert.throws(() => select(undefined, "smoke", { AMPLEFILE_REQUIRE_CODE_SIGNING: "1" }), /Conflicting/);
+  assert.throws(() => select(undefined, "smoke", { AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD: "0" }), /Conflicting/);
+  assert.throws(() => select(undefined, undefined, { ...unsigned, AMPLEFILE_MAC_RELEASE_BUILD: "1" }), /Conflicting/);
+
+  const directory = await mkdtemp(join(tmpdir(), "af-assets-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const app = join(directory, "AmpleFile.app");
+  const resources = join(app, "Contents/Resources");
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, "app.asar"), "");
+  assert.equal(select(directory), null);
+  assert.equal(select(app, "distribution").app, app);
+  assert.equal(select(app, undefined, { AMPLEFILE_MAC_RELEASE_BUILD: "1" }).channel, "distribution");
+  await writeFile(join(resources, "input-manifest.json"), "{}");
+  assert.equal(select(directory).channel, "distribution");
 });
 
 test("only the prebuilt app goes to the Mac archiver and publishing is off", () => {

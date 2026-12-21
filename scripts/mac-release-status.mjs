@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import { assertLocalReleaseVerification, assertVerifiedBuildOrder } from "./local-release-verification.mjs";
+import { macTarget } from "./mac-native/config.mjs";
 import feedModule from "./mac-release-feed.cjs";
 import {
   assertCompatibleReleaseState,
@@ -11,6 +12,7 @@ import {
   readReleaseState,
   releaseStatePath,
   summarizeReleaseState,
+  validateResumeCheckpoint,
 } from "./mac-release-state.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -31,26 +33,33 @@ const descriptor = {
   feedRepo: feed.repo,
 };
 const path = releaseStatePath(rootDir, identity.productName);
-const state = await readReleaseState(path);
+let state = null;
 let compatible = false;
 let incompatibility = "";
 
-if (state) {
-  try {
+try {
+  state = await readReleaseState(path);
+  if (state) {
     const fingerprint = await computeReleaseFingerprint(rootDir, descriptor);
     assertCompatibleReleaseState(state, descriptor, fingerprint);
     const verification = await assertLocalReleaseVerification(rootDir);
     assertVerifiedBuildOrder(state, verification);
+    const target = macTarget("distribution", arch);
+    const { inspectNativeApp, verifySignedDmg } = await import("./mac-native/verify.mjs");
+    await validateResumeCheckpoint(rootDir, state, {
+      verifyApp: () => inspectNativeApp(target),
+      verifyInterruptedDmg: verifySignedDmg,
+    });
     compatible = true;
-  } catch (error) {
-    incompatibility = error instanceof Error ? error.message : String(error);
   }
+} catch (error) {
+  incompatibility = error instanceof Error ? error.message : String(error);
 }
 
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify({
     statePath: path,
-    exists: Boolean(state),
+    exists: existsSync(path),
     compatible,
     incompatibility: incompatibility || null,
     nextStage: compatible ? nextIncompleteStage(state) : null,
@@ -58,9 +67,9 @@ if (process.argv.includes("--json")) {
     state,
   }, null, 2));
 } else {
-  console.log(summarizeReleaseState(state).join("\n"));
-  console.log(`\nThe packaged app checks ${feed.slug} for updates, and a release is published there.`);
-  if (state && !compatible) console.log(`\nNot resumable: ${incompatibility}`);
+  if (state || !incompatibility) console.log(summarizeReleaseState(state, compatible).join("\n"));
+  console.log(`\nMac releases use ${feed.slug} for publication and updates.`);
+  if (incompatibility) console.log(`\nNot resumable. ${incompatibility}`);
   else if (state) console.log("\nCheckpoint inputs match this checkout and release environment.");
 }
 

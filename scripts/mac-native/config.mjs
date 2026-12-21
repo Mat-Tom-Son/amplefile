@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import feeds from "../mac-release-feed.cjs";
 import metadata from "../mac-update-metadata.cjs";
@@ -30,6 +30,30 @@ export function macTarget(channel, arch = process.arch) {
   const command = smoke ? `${identity.cliCommand}-local-smoke` : identity.cliCommand;
   const folder = join(root, "out", channel === "candidate" ? "mac-rc" : "builder");
   return { channel, name, id, command, arch, folder, app: join(folder, "mac-arm64", `${name}.app`) };
+}
+
+// Select the expected channel independently of the bundle under inspection.
+// Only an explicit smoke request can relax the signature requirements.
+export function macAssetTarget(directory, channel, env = process.env, arch = process.arch) {
+  const unsigned = env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD === "1";
+  const release = env.AMPLEFILE_MAC_RELEASE_BUILD === "1";
+  const signed = release || env.AMPLEFILE_REQUIRE_CODE_SIGNING === "1";
+  const rc = macTarget("candidate", arch);
+  const candidate = !release && [rc.folder, dirname(rc.app), rc.app].includes(directory);
+  const expected = channel ?? (unsigned ? "smoke" : candidate ? "candidate" : "distribution");
+  const target = macTarget(expected, arch);
+  const forbidSmoke = signed || env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD === "0";
+  if (expected === "smoke" ? forbidSmoke : unsigned) {
+    throw new Error("Conflicting Mac verification channel and signing settings.");
+  }
+  if (!directory || directory === target.folder) return target;
+  const app = directory.endsWith(".app") ? directory : join(directory, `${target.name}.app`);
+  const resources = join(app, "Contents", "Resources");
+  // Preserve the reference verifier for an Electron package. A native channel
+  // request or a signed release check always runs the full native verifier.
+  if (channel === undefined && !signed && !existsSync(join(resources, "input-manifest.json"))
+      && existsSync(join(resources, "app.asar"))) return null;
+  return { ...target, app };
 }
 
 export function signing(channel, env = process.env) {

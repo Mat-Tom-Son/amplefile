@@ -79,8 +79,15 @@ The full distribution lane records these timed stages under ignored `out/`:
 5. release-manifest generation;
 6. strict application, DMG, updater, manifest, and checksum verification.
 
-The build checkpoint is a recovery aid. Resume validates its source/configuration
-fingerprint, non-secret release environment, signed app, and artifact receipts.
+The build checkpoint is a recovery aid. `npm run desktop:release:mac:status`
+checks the source and release environment, local verification receipt, signed
+app and files recorded by the completed stages. It reads the bundle without
+running its programs or changing the checkpoint. A compatible checkpoint
+names the next unfinished stage or confirms that the local build is complete.
+Resume also runs the packaged CLI, Engine and Smart Search worker to verify
+their behavior. Local Smoke removes the signed checkpoint before replacing
+the files in `out/builder`.
+
 The separate local verification receipt records a successful full check of the
 exact release SHA. Publication requires both, along with canonical pushed
 `main` and its matching annotated source tag, before upload and again immediately

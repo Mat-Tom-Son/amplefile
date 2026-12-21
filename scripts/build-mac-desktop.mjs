@@ -11,14 +11,15 @@ import { assertLocalReleaseVerification, assertVerifiedBuildOrder, withReleaseVe
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
 import {
-  assertArtifactReceipt,
   assertCompatibleReleaseState,
   captureArtifactReceipt,
   computeReleaseFingerprint,
   formatDuration,
   nextIncompleteStage,
   readReleaseState,
+  releaseArtifactPaths,
   releaseStatePath,
+  validateResumeCheckpoint,
   writeReleaseState,
 } from "./mac-release-state.mjs";
 
@@ -33,21 +34,6 @@ const arch = readOption("--arch") || (process.arch === "x64" ? "x64" : "arm64");
 const version = String(packageJson.version ?? "").trim();
 const builderDir = join(rootDir, "out", "builder");
 const target = macTarget(releaseBuild ? "distribution" : "smoke", arch);
-const artifactStem = `${identity.productName}-${version}-mac-${arch}`;
-const packageArtifacts = [
-  `out/builder/${artifactStem}.dmg`,
-  `out/builder/${artifactStem}.dmg.blockmap`,
-  `out/builder/${artifactStem}.zip`,
-  `out/builder/${artifactStem}.zip.blockmap`,
-  "out/builder/latest-mac.yml",
-];
-const stablePackageArtifacts = packageArtifacts.filter((path) => path.includes(".zip"));
-const finalizedArtifacts = packageArtifacts.filter((path) => !path.includes(".zip"));
-const manifestArtifacts = [
-  `out/builder/${identity.productName}-mac-release-manifest.json`,
-  `out/builder/${identity.productName}-mac-release-manifest.txt`,
-];
-const verifiedArtifacts = [...packageArtifacts, ...manifestArtifacts, "out/builder/SHA256SUMS-mac.txt"];
 
 if (process.platform !== "darwin") throw new Error(`${identity.productName} macOS artifacts must be built on a Mac host.`);
 if (releaseBuild && process.argv.includes("--unsigned-smoke")) throw new Error("Use either --release or --unsigned-smoke, not both.");
@@ -83,6 +69,7 @@ async function buildResumableRelease(verification) {
     feedOwner: feed.owner,
     feedRepo: feed.repo,
   };
+  const artifacts = releaseArtifactPaths(descriptor);
   const fingerprint = await computeReleaseFingerprint(rootDir, descriptor);
   const statePath = releaseStatePath(rootDir, identity.productName);
   let state;
@@ -92,7 +79,13 @@ async function buildResumableRelease(verification) {
     if (!state) throw new Error("No saved macOS release checkpoint exists. Run a fresh signed candidate first.");
     assertCompatibleReleaseState(state, descriptor, fingerprint);
     assertVerifiedBuildOrder(state, verification);
-    await validateResumeCheckpoint(state);
+    await validateResumeCheckpoint(rootDir, state, {
+      verifyApp: () => verifyNativeApp(target),
+      verifyInterruptedDmg(path) {
+        verifySignedDmg(path);
+        console.log(`[${identity.productName} macOS release] The signed DMG matches the configured Developer ID. Continuing interrupted finalization.`);
+      },
+    });
     console.log(`[${identity.productName} macOS release] Resuming at ${nextIncompleteStage(state) ?? "completed verification"}.`);
   } else {
     const prepare = await timedStage("prepare", prepareNative);
@@ -112,8 +105,8 @@ async function buildResumableRelease(verification) {
     await cleanMacArtifacts(arch);
     const result = await timedStage("package + sign + app notarization", runBuilder);
     state = await completeStage(statePath, state, "package", result, {
-      stableReceipt: await captureArtifactReceipt(rootDir, stablePackageArtifacts),
-      preFinalizeReceipt: await captureArtifactReceipt(rootDir, finalizedArtifacts),
+      stableReceipt: await captureArtifactReceipt(rootDir, artifacts.stable),
+      preFinalizeReceipt: await captureArtifactReceipt(rootDir, artifacts.finalized),
     });
   }
 
@@ -125,62 +118,25 @@ async function buildResumableRelease(verification) {
   if (!state.stages.finalize?.completedAt) {
     const result = await timedStage("DMG signing + notarization", () => runNpmScript("desktop:finalize:release:mac", envPatch));
     state = await completeStage(statePath, state, "finalize", result, {
-      receipt: await captureArtifactReceipt(rootDir, finalizedArtifacts),
+      receipt: await captureArtifactReceipt(rootDir, artifacts.finalized),
     });
   }
 
   if (!state.stages.manifest?.completedAt) {
     const result = await timedStage("release manifest", () => runNpmScript("desktop:manifest:release:mac", envPatch));
     state = await completeStage(statePath, state, "manifest", result, {
-      receipt: await captureArtifactReceipt(rootDir, manifestArtifacts),
+      receipt: await captureArtifactReceipt(rootDir, artifacts.manifest),
     });
   }
 
   if (!state.stages.verify?.completedAt) {
     const result = await timedStage("strict release verification", () => runNpmScript("desktop:verify:release:mac", envPatch));
     state = await completeStage(statePath, state, "verify", result, {
-      receipt: await captureArtifactReceipt(rootDir, verifiedArtifacts),
+      receipt: await captureArtifactReceipt(rootDir, artifacts.verified),
     });
   }
 
   console.log(`[${identity.productName} macOS release] Candidate is complete. Later retries may use npm run desktop:make:mac:release:resume.`);
-
-  async function validateResumeCheckpoint(savedState) {
-    if (!savedState.stages.package?.completedAt) return;
-    await assertSignedAppCheckpoint();
-    if (savedState.stages.verify?.completedAt) {
-      await assertArtifactReceipt(rootDir, savedState.stages.verify.receipt);
-    } else if (savedState.stages.finalize?.completedAt) {
-      await assertArtifactReceipt(rootDir, savedState.stages.package.stableReceipt);
-      await assertArtifactReceipt(rootDir, savedState.stages.finalize.receipt);
-    } else {
-      await assertArtifactReceipt(rootDir, savedState.stages.package.stableReceipt);
-      try {
-        await assertArtifactReceipt(rootDir, savedState.stages.package.preFinalizeReceipt);
-      } catch (error) {
-        await assertTrustedInProgressDmg(error);
-      }
-    }
-    if (!savedState.stages.verify?.completedAt && savedState.stages.manifest?.completedAt) {
-      await assertArtifactReceipt(rootDir, savedState.stages.manifest.receipt);
-    }
-  }
-
-  async function assertSignedAppCheckpoint() {
-    await verifyNativeApp(target);
-  }
-
-  async function assertTrustedInProgressDmg(receiptError) {
-    const dmgPath = join(builderDir, `${artifactStem}.dmg`);
-    try {
-      verifySignedDmg(dmgPath);
-      console.log(`[${identity.productName} macOS release] DMG bytes changed during an interrupted finalization but retain the configured Developer ID signature; the idempotent finalizer will continue.`);
-    } catch (signatureError) {
-      throw new Error(
-        `Checkpointed pre-finalization DMG changed and is not a trusted interrupted finalizer output. ${errorText(receiptError)} ${errorText(signatureError)}`,
-      );
-    }
-  }
 }
 
 async function prepareNative() {
@@ -207,6 +163,8 @@ async function verifyPackagedAssets() {
 
 async function buildUnsignedSmoke() {
   await timedStage("prepare", prepareNative);
+  // Local Smoke replaces the distribution artifacts in the same output folder.
+  await rm(releaseStatePath(rootDir, identity.productName), { force: true });
   await cleanMacArtifacts(arch);
   await timedStage("ad hoc native Mac package", runBuilder);
   await timedStage("packaged asset verification", verifyPackagedAssets);
@@ -306,10 +264,6 @@ function every(...names) {
 
 function value(input) {
   return typeof input === "string" ? input.trim() : "";
-}
-
-function errorText(error) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function loadLocalReleaseEnvironment() {

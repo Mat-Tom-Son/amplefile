@@ -269,9 +269,11 @@ async function probe(target, contents, expectedVersion, signer) {
   }
 }
 
-export async function verifyNativeApp(target, app = target.app, {
+// Status inspects the signed bundle without running any of its programs.
+export function inspectNativeApp(target, app = target.app, {
   checkNotarization = true, expectedVersion = version, signer = signing(target.channel),
 } = {}) {
+  assert(lstatSync(app, { throwIfNoEntry: false })?.isDirectory(), `Missing packaged application ${app}.`);
   const contents = join(app, "Contents");
   const inputs = json(join(contents, "Resources/input-manifest.json"));
   verifyNativeIdentity(target, plist(join(contents, "Info.plist")), inputs, expectedVersion);
@@ -284,6 +286,11 @@ export async function verifyNativeApp(target, app = target.app, {
     tool("/usr/bin/xcrun", ["stapler", "validate", app]);
     tool("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=4", app]);
   }
+  return { tree, contents, expectedVersion, signer };
+}
+
+export async function verifyNativeApp(target, app, options) {
+  const { tree, contents, expectedVersion, signer } = inspectNativeApp(target, app, options);
   await probe(target, contents, expectedVersion, signer);
   return tree;
 }
