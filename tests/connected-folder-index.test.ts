@@ -168,11 +168,18 @@ test("opening a folder checks for new files after its native watch failed", asyn
     await writeFile(join(folder.connectedFolderRoot, "second.txt"), "another note");
     await index.recall(folder, "another note", { refresh: "background" });
     assert.equal(index.status(folder).scheduled, true, "a finished scan cannot stand in for missing file events");
+    const schedule = t.mock.method(index, "schedule");
     await index.follow([folder]);
     assert.equal(index.status(folder).watchUnavailable, undefined);
     await index.sync(folder);
     const result = await recallConnectedFolder(folder.connectedFolderRoot, "another note", { exact: true });
     assert.ok(result.hits.some(hit => hit.source === "file" && hit.path === "second.txt" && hit.fresh));
+    // macOS can deliver the creation of second.txt to the newly installed
+    // watcher during the scan. Drain that real change before testing "shown".
+    if (index.status(folder).scheduled) {
+      assert.ok(schedule.mock.calls.some(call => call.arguments[1] === "changed"));
+      await index.sync(folder);
+    }
     index.schedule(folder, "shown");
     assert.equal(index.status(folder).scheduled, false, "after recovery a healthy watch can keep the index current");
   } finally {
