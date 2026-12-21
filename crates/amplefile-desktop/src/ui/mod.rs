@@ -108,14 +108,14 @@ impl Ui {
         self.ellipsized(value.into(), style, ellipsis::Trim::End, None)
     }
 
-    /// Fit filenames in a single shaped run so the extension directly follows
-    /// the ellipsis and stays legible at every supported text size.
+    /// Keep the start and distinguishing end of an item name together
+    /// in one shaped run, including its extension where it fits.
     pub fn file_label(self, name: impl Into<SharedString>, style: Text, folder: bool) -> Div {
         self.ellipsized(
             name.into(),
             style,
             if folder {
-                ellipsis::Trim::End
+                ellipsis::Trim::Folder
             } else {
                 ellipsis::Trim::Filename
             },

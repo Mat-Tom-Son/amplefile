@@ -44,6 +44,17 @@ fn folder_suffix(name: &str, start: usize) -> &str {
     }
 }
 
+// The final word, revision or number often distinguishes adjacent files.
+// Find a boundary in the stem alone. The extension shares the same budget.
+fn filename_tail(name: &str, start: usize) -> &str {
+    if name.contains("://") {
+        return "";
+    }
+    let stem = &name[..name.len() - file_suffix(name).len()];
+    let tail = folder_suffix(stem, start);
+    &name[stem.len() - tail.len()..]
+}
+
 fn file_suffix(name: &str) -> &str {
     if !name.contains("://")
         && let Some((stem, ext)) = name.rsplit_once('.')
@@ -154,30 +165,43 @@ impl LabelLayout {
 
         let trim_start = trim == Trim::Start;
         let mut suffix = match trim {
-            Trim::Filename => file_suffix(&self.line.text),
-            Trim::Folder => {
+            Trim::Folder | Trim::Filename => {
                 let room = (width - ellipsis.width) * 0.4;
                 let cut = self.line.closest_index_for_x(self.line.width - room);
-                folder_suffix(&self.line.text, cut)
+                if trim == Trim::Filename {
+                    filename_tail(&self.line.text, cut)
+                } else {
+                    folder_suffix(&self.line.text, cut)
+                }
             }
             Trim::Command => command_suffix(&self.line.text),
             _ => "",
         };
-        // In very narrow cells the start of a name still matters more
-        // than a bare extension. Fall back to trailing truncation there.
-        if !suffix.is_empty() {
-            let minimum = Self::shape(
+        // Reserve space for the start. Try the extension alone first
+        // if the complete ending would crowd out the start of a filename.
+        let fits = |ending: &str| {
+            let label = Self::shape(
                 &self.style,
                 self.font_size,
-                format!("…{suffix}").into(),
+                format!("…{ending}").into(),
                 None,
                 window,
             );
-            if minimum.width + self.font_size * 2. > width {
-                suffix = "";
-            }
+            label.width + self.font_size * 2. <= width
+        };
+        if !suffix.is_empty() && !fits(suffix) {
+            let extension = file_suffix(&self.line.text);
+            suffix = if trim == Trim::Filename
+                && !extension.is_empty()
+                && extension != suffix
+                && fits(extension)
+            {
+                extension
+            } else {
+                ""
+            };
         }
-        let trim_spaces = trim_spaces || trim == Trim::Folder;
+        let trim_spaces = trim_spaces || matches!(trim, Trim::Folder | Trim::Filename);
         let end = self.line.text.len() - suffix.len();
         // A shaped glyph carries its UTF-8 cluster offset. Keeping complete
         // clusters preserves ligatures and combining sequences at the cut.
@@ -548,7 +572,22 @@ mod tests {
 
 #[cfg(test)]
 mod filename_tests {
-    use super::{command_suffix, file_suffix, folder_suffix};
+    use super::{command_suffix, file_suffix, filename_tail, folder_suffix};
+
+    #[test]
+    fn filenames_keep_the_disambiguating_end_and_extension() {
+        for code in ["009", "010"] {
+            let raw = format!("Stage Lighting — Revision {code}.PDF");
+            assert_eq!(filename_tail(&raw, 20), format!(" {code}.PDF"));
+            assert_eq!(filename_tail(&raw, raw.len() - 2), ".PDF");
+        }
+        assert_eq!(filename_tail("Invitations_July.tar.gz", 7), "_July.tar.gz");
+        assert_eq!(filename_tail("0123456789.txt", 6), "6789.txt");
+        assert_eq!(filename_tail("Guide🧭西.txt", 5), "🧭西.txt");
+        assert_eq!(filename_tail("Guide🧭西.txt", 6), ".txt");
+        assert_eq!(filename_tail("Agenda — final", 3), " — final");
+        assert_eq!(filename_tail("https://example.net/doc.pdf", 12), "");
+    }
 
     #[test]
     fn long_folders_keep_distinguishing_qualifiers_and_unicode() {
