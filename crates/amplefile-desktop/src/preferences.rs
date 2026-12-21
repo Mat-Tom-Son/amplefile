@@ -8,20 +8,20 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
 pub fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
-    let mut reader = match fs::File::open(path) {
+    let reader = match fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
     let mut data = Vec::new();
-    reader.by_ref().take(1_048_577).read_to_end(&mut data)?;
+    reader.take(1_048_577).read_to_end(&mut data)?;
     if data.len() > 1_048_576 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -30,6 +30,27 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     }
     Ok(Some(serde_json::from_slice(&data)?))
 }
+
+/// User-authored drafts can be larger than a settings record. Stream the
+/// private session from a regular file, preserving the small bound on
+/// ordinary preferences and on all imported content.
+pub fn read_session<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = match rustix::fs::open(path, flags, Mode::empty()) {
+        Ok(fd) => fs::File::from(fd),
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Expected a session file.",
+        ));
+    }
+    Ok(Some(serde_json::from_reader(io::BufReader::new(file))?))
+}
+
 pub fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let parent = path
         .parent()
@@ -39,7 +60,11 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
         .recursive(true)
         .create(parent)?;
     let file = tempfile::NamedTempFile::new_in(parent)?;
-    serde_json::to_writer(file.as_file(), value)?;
+    {
+        let mut writer = io::BufWriter::new(file.as_file());
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+    }
     file.persist(path)?;
     Ok(())
 }

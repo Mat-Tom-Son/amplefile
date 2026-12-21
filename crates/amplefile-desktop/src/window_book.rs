@@ -294,6 +294,11 @@ pub fn new(path: PathBuf, cx: &mut App) {
 }
 
 fn new_target(target: OpenTarget, cx: &mut App) {
+    // The last closed window keeps its slot for reopening. Adding another
+    // slot before restoring it would revive an invisible window on next launch.
+    if restore_if_closed(Some(target.clone()), cx) {
+        return;
+    }
     let saved = SavedWindow {
         id: Uuid::new_v4().to_string(),
         bounds: cascade_from_front(cx),
@@ -385,6 +390,14 @@ fn cascade_bounds(
     bounds
 }
 
+fn tab_session(state: &Path, id: &str) -> PathBuf {
+    state.join("native-window").join(if id == "primary" {
+        "tabs.json".into()
+    } else {
+        format!("tabs-{id}.json")
+    })
+}
+
 fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
     let state = cx.global::<Book>().state.clone();
     let bounds = s.bounds(cx);
@@ -419,14 +432,9 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
                 cx.background_executor(),
             );
         }
-        #[cfg(target_os = "linux")]
-        crate::application_menu::apply_zoom(w, cx);
+        crate::window_commands::apply_zoom(w, cx);
         crate::file_clipboard::install(w, cx);
-        let session_file = state.join("native-window").join(if id == "primary" {
-            "tabs.json".into()
-        } else {
-            format!("tabs-{id}.json")
-        });
+        let session_file = tab_session(&state, &id);
         let view = cx.new(|cx| {
             if let Some(slot) = s.released_slot {
                 tabs::release::seed(&state, &session_file, slot);
@@ -446,6 +454,13 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
         }
         book.saved.front = id.clone();
         view.update(cx, |_, cx| {
+            let weak = cx.weak_entity();
+            w.on_window_should_close(cx, move |_, cx| {
+                if let Some(tabs) = weak.upgrade() {
+                    tabs.read(cx).save(cx);
+                }
+                true
+            });
             let iid = id.clone();
             cx.observe_window_activation(w, move |tabs, w, cx| {
                 if w.is_window_active() {
@@ -546,7 +561,14 @@ pub fn closed(cx: &mut App) {
     let book = cx.global_mut::<Book>();
     let had_file_windows = !book.active.is_empty();
     let previous = book.saved.front.clone();
-    book.active.retain(|_, a| live.contains(&a.handle));
+    let mut closed = Vec::new();
+    book.active.retain(|id, a| {
+        let keep = live.contains(&a.handle);
+        if !keep {
+            closed.push(id.clone());
+        }
+        keep
+    });
     if had_file_windows && book.active.is_empty() {
         book.saved.windows.retain(|w| w.id == previous)
     } else if had_file_windows {
@@ -560,6 +582,16 @@ pub fn closed(cx: &mut App) {
         }
     }
     book.save();
+    // The last window is retained for reopening. A discarded window's
+    // private tab file should not keep text or file references indefinitely.
+    for id in closed {
+        if !book.saved.windows.iter().any(|w| w.id == id)
+            && let Err(error) = std::fs::remove_file(tab_session(&book.state, &id))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Could not remove the closed window's tab session: {error}");
+        }
+    }
     #[cfg(target_os = "linux")]
     if (had_file_windows || live.is_empty())
         && book.active.is_empty()
@@ -660,19 +692,34 @@ pub(super) fn front_folder_path(cx: &App) -> Option<PathBuf> {
     Some(view.read(cx).nav.path.clone())
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn file_windows(cx: &App) -> Vec<AnyWindowHandle> {
+    cx.global::<Book>()
+        .active
+        .values()
+        .map(|a| a.handle)
+        .collect()
+}
+
 pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
     let book = cx.try_global::<Book>()?;
     book.active.get(&book.saved.front).map(|entry| entry.handle)
 }
 
+fn restore_if_closed(target: Option<OpenTarget>, cx: &mut App) -> bool {
+    let Some(book) = cx.try_global::<Book>() else {
+        return false;
+    };
+    if !book.active.is_empty() || book.restoring {
+        return false;
+    }
+    let home = env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    restore_saved(target.into_iter().collect(), home, cx);
+    true
+}
+
 pub(super) fn ensure_front_window(cx: &mut App) -> Option<AnyWindowHandle> {
-    if let Some(window) = front_window(cx) {
-        return Some(window);
-    }
-    if cx.try_global::<Book>()?.active.is_empty() {
-        let home = env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-        restore_saved(Vec::new(), home, cx);
-    }
+    restore_if_closed(None, cx);
     front_window(cx)
 }
 

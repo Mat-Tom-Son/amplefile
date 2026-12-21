@@ -32,6 +32,8 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) 
 }
 enum QuitRequest {
     Quit(Option<Box<dyn FnOnce() + Send>>),
+    #[cfg(target_os = "macos")]
+    InstallUpdate,
     #[cfg(target_os = "linux")]
     Restart,
 }
@@ -130,6 +132,31 @@ pub(super) fn run() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
+    // A packaged copy can share the released Electron profile. Acquire the
+    // Engine's profile lease before reading or restoring any tabs.
+    #[cfg(target_os = "macos")]
+    if amplefile_core::identity::MAC_PACKAGED
+        && let Err(error) = amplefile_host::HostClient::launch(&state)
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSAlert, NSApplication};
+        use objc2_foundation::NSString;
+        eprintln!("AmpleFile could not open this profile: {error}");
+        if let Some(main) = MainThreadMarker::new() {
+            let _application = NSApplication::sharedApplication(main);
+            let alert = NSAlert::new(main);
+            alert.setMessageText(&NSString::from_str("AmpleFile Couldn’t Open This Profile"));
+            let detail = if error.kind() == std::io::ErrorKind::WouldBlock {
+                "Another copy of AmpleFile is using this profile. Quit that copy and try again."
+                    .into()
+            } else {
+                error.to_string()
+            };
+            alert.setInformativeText(&NSString::from_str(&detail));
+            alert.runModal();
+        }
+        return;
+    }
     #[cfg(target_os = "linux")]
     let engine_needs_restart = amplefile_core::identity::RELEASED_LINUX
         && amplefile_host::HostClient::launch(&state)
@@ -166,6 +193,13 @@ pub(super) fn run() {
     #[cfg(target_os = "linux")]
     let relaunch = restart.clone();
     application.run(move |cx| {
+        #[cfg(target_os = "macos")]
+        {
+            let restart = quit.clone();
+            mac_updates::Updates::start(cx, move || {
+                let _ = restart.try_send(QuitRequest::InstallUpdate);
+            });
+        }
         #[cfg(target_os = "linux")]
         {
             let restart = quit.clone();
@@ -241,94 +275,8 @@ pub(super) fn run() {
         ]);
         #[cfg(target_os = "linux")]
         application_menu::bind(&state, cx);
-        #[cfg(not(target_os = "linux"))]
-        cx.set_menus(vec![
-            Menu {
-                name: "AmpleFile".into(),
-                items: vec![
-                    MenuItem::action("Settings…", settings::OpenSettings),
-                    #[cfg(not(target_os = "linux"))]
-                    MenuItem::action("Quit AmpleFile", Quit),
-                ],
-            },
-            Menu {
-                name: "File".into(),
-                items: vec![
-                    MenuItem::action("New Window", NewWindow),
-                    MenuItem::action("New Tab", tabs::NewTab),
-                    MenuItem::action("Close Tab", tabs::CloseTab),
-                    MenuItem::action("Open Folder…", OpenFolder),
-                    MenuItem::action("Connect Folder…", ConnectExistingFolder),
-                    MenuItem::action("New Connected Folder…", NewConnectedFolder),
-                    MenuItem::action("Go to Folder…", GoToFolder),
-                    MenuItem::action("New Chat", NewWorkerChat),
-                    MenuItem::action("New Folder…", file_actions::NewFolder),
-                    MenuItem::action("Open in New Tab", commands::OpenInNewTab),
-                    MenuItem::action("Open in New Window", commands::OpenInNewWindow),
-                    MenuItem::action("Open Terminal Here", commands::Terminal),
-                    MenuItem::action("Get Info", GetInfo),
-                    MenuItem::action(
-                        if cfg!(target_os = "macos") {
-                            "Show in Finder"
-                        } else {
-                            "Show in System File Manager"
-                        },
-                        commands::Reveal,
-                    ),
-                    MenuItem::action("Connect This Folder", ConnectFolder),
-                    MenuItem::action("Save Checkpoint", file_actions::SaveCheckpoint),
-                    #[cfg(target_os = "linux")]
-                    MenuItem::separator(),
-                    #[cfg(target_os = "linux")]
-                    MenuItem::action("Quit", Quit),
-                ],
-            },
-            Menu {
-                name: "Edit".into(),
-                items: vec![
-                    MenuItem::action("Undo File Change", file_actions::UndoFile),
-                    MenuItem::action("Redo File Change", file_actions::RedoFile),
-                    MenuItem::separator(),
-                    MenuItem::action("Copy Files", file_actions::CopyFiles),
-                    MenuItem::action("Cut Files", file_actions::CutFiles),
-                    MenuItem::action("Paste Files", file_actions::PasteFiles),
-                    MenuItem::action("Select All", SelectAll),
-                    MenuItem::action("Rename…", file_actions::RenameFile),
-                    MenuItem::action("Move to Trash", file_actions::TrashFiles),
-                ],
-            },
-            Menu {
-                name: "View".into(),
-                items: vec![
-                    MenuItem::action("Toggle AmpleFile Agent", agent::ToggleAgent),
-                    MenuItem::separator(),
-                    MenuItem::action("Refresh", Refresh),
-                    MenuItem::action("Show Hidden Files", ShowHidden),
-                    MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
-                    MenuItem::action("Search", search::FindFiles),
-                    MenuItem::action("Show or Hide Panel", TogglePanel),
-                ],
-            },
-            #[cfg(target_os = "linux")]
-            Menu {
-                name: "Go".into(),
-                items: vec![
-                    MenuItem::action("Back", Back),
-                    MenuItem::action("Forward", Forward),
-                    MenuItem::action("Parent Folder", Up),
-                    MenuItem::separator(),
-                    MenuItem::action("Go to Folder…", GoToFolder),
-                    MenuItem::action("Trash", file_actions::OpenTrash),
-                ],
-            },
-            Menu {
-                name: "Help".into(),
-                items: vec![
-                    MenuItem::action("Shortcut Keys", settings::ShowShortcuts),
-                    MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
-                ],
-            },
-        ]);
+        #[cfg(target_os = "macos")]
+        crate::mac_menu::bind(cx);
         let settings_state = state.clone();
         cx.on_action(move |_: &settings::OpenSettings, cx| {
             settings::open(
@@ -347,6 +295,13 @@ pub(super) fn run() {
                 cx,
             )
         });
+        #[cfg(target_os = "macos")]
+        {
+            let update_state = state.clone();
+            cx.on_action(move |_: &settings::CheckForUpdates, cx| {
+                mac_updates::Updates::check_and_show(&update_state, cx);
+            });
+        }
         let about_state = state.clone();
         cx.on_action(move |_: &settings::AboutAmpleFile, cx| {
             settings::open(
@@ -375,6 +330,8 @@ pub(super) fn run() {
         let quit_state = state.clone();
         cx.spawn(async move |cx| {
             if let Ok(finished) = quitting.recv().await {
+                #[cfg(target_os = "macos")]
+                let install_update = matches!(&finished, QuitRequest::InstallUpdate);
                 if cx.update(|cx| {
                     #[cfg(target_os = "linux")]
                     if matches!(&finished, QuitRequest::Restart) {
@@ -387,6 +344,8 @@ pub(super) fn run() {
                 }
                 let task = cx.background_executor().spawn(async move {
                     let result = match finished {
+                        #[cfg(target_os = "macos")]
+                        QuitRequest::InstallUpdate => amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state),
                         QuitRequest::Quit(acknowledge) => {
                             let result = amplefile_host::HostClient::shutdown_desktop(&quit_state);
                             if let Some(acknowledge) = acknowledge {
@@ -408,15 +367,23 @@ pub(super) fn run() {
                             acknowledge();
                         }
                     }
-                    if let Err(error) = result {
+                    if let Err(error) = &result {
                         eprintln!("Could not finish quitting AmpleFile: {error}");
                     }
                     #[cfg(target_os = "linux")]
                     if let Some(watch) = logout_watch {
                         watch.unregister();
                     }
+                    result.is_ok()
                 });
-                task.await;
+                let _stopped = task.await;
+                #[cfg(target_os = "macos")]
+                if install_update {
+                    if _stopped && cx.update(|cx| mac_updates::Updates::relaunch(cx)).unwrap_or(false) {
+                        return;
+                    }
+                    mac_updates::restart_notice(_stopped);
+                }
                 let _ = cx.update(|cx| cx.quit());
             }
         })

@@ -13,6 +13,8 @@ AmpleFile is a local-first file manager for the ordinary folders you already use
 
 The [released AmpleFile](https://github.com/Mat-Tom-Son/amplefile/releases) is available for Apple-silicon Macs and as a Linux prerelease. This checkout builds **AmpleFile Rust Development**. The GPUI desktop opens files and folders. A separate Rust Engine owns accepted Worker turns and Automations. The shell CLI connects to that Engine for acts and can read the Connected Folder registry when the desktop is closed.
 
+On Apple silicon, [the native Mac build](docs/native-macos.md) requires macOS 14.0 or later. The development app has its own profile and `amplefile-native` command. The separately named structural package verifies the installer and ZIP without subscribing to updates. Only the signed distribution is designed to replace the Mac installation. The in-app Browser pane is deferred in Rust.
+
 On Linux, the preview package is `amplefile-native-local`, its desktop app ID is `com.amplefile.desktop.rust-development`, and its installed command is `/usr/bin/amplefile-native`. It runs beside the release with its own profile, credential store entries, desktop registrations and outside-agent Skill. Settings lets you choose which app handles folders and file dialogs. The in-app Browser pane is deferred. [Linux preview build and installation](docs/native-linux.md)
 
 Open a folder and use **Connect This Folder** in Info. **Settings → AI Providers** checks the AI agent apps installed on your computer. Choose a ready model in **Settings → AI Models**. Chats use the account connected to the chosen app. Files stay on your computer and content the Worker uses goes to that AI agent app and its model provider. [Privacy](PRIVACY.md)

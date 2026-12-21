@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>@APP_ID@</string>
-<key>CFBundleExecutable</key><string>amplefile-desktop</string>
+<key>CFBundleExecutable</key><string>@EXECUTABLE@</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>AmpleFileBuildChannel</key><string>@CHANNEL@</string>
 <key>CFBundleName</key><string>@PROFILE@</string>
 <key>CFBundleDisplayName</key><string>@PROFILE@</string>
 <key>CFBundlePackageType</key><string>APPL</string>

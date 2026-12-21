@@ -4,6 +4,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
+import { minimum } from "./mac-native/config.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const builderDir = join(rootDir, "out", "builder");
@@ -45,6 +46,8 @@ const manifest = {
   version,
   generatedAt: new Date().toISOString(),
   platform: "darwin",
+  runtime: "rust",
+  minimumSystemVersion: minimum.macOS,
   arch,
   unsignedSmokeBuild,
   buildNodeVersion: process.version,
@@ -66,6 +69,7 @@ function formatTextManifest(value) {
     `Version: ${value.version}`,
     `Generated: ${value.generatedAt}`,
     `Platform: ${value.platform}-${value.arch}`,
+    `Runtime: ${value.runtime} (macOS ${value.minimumSystemVersion} or later)`,
     `Feed: ${value.feed.owner}/${value.feed.repo}`,
     `Build Node: ${value.buildNodeVersion}`,
     `Unsigned smoke build: ${value.unsignedSmokeBuild ? "yes" : "no"}`,

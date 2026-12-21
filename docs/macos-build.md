@@ -1,6 +1,6 @@
 # macOS build and release lane
 
-AmpleFile is one Electron, React, local API, AmpleFile Engine, and AmpleFile kernel codebase. Apple-silicon macOS is its only packaging and public distribution lane.
+The [Rust Mac package](native-macos.md) contains the GPUI desktop, Engine, CLI, document reader, Smart Search worker and Computer helper. The Electron source remains available for reference checks. All Mac installer commands in this checkout package the native application.
 
 The ad hoc structural package uses its own name, `AmpleFile Local Smoke`, its
 own bundle id, `com.amplefile.desktop.local-smoke`, and its own build channel
@@ -9,30 +9,19 @@ contacts the production feed.
 
 ## Toolchain
 
-Use Node 24 and npm 11.16.0 or newer for contributor and release work.
-The packaged app requires macOS 13.5, the minimum declared by the Engine’s
-bundled Node. Electron 43.9.1 supports macOS 12 and later. Preflight and the
-pre-signing check verify the Engine's minimum and compare the Node executable
-with the SHA-256 recorded from the verified archive.
-The public update manifest expresses the same minimum as a Darwin kernel version
-so installed copies on older systems skip the update.
-The application's Node runtime minimum is 22.19.0. The Computer Control
-helper requires macOS 14 or later; other tools remain available on the app's
-supported systems. Packaging the Mac app requires Xcode 26 or later. Electron
-Builder compiles the layered Icon Composer source into the app’s asset catalog
-and includes an ICNS fallback for earlier macOS versions.
+Use Node 24 and npm 11.16.0 or later. The native app requires Apple silicon and macOS 14.0 or later. Launch Services reads that value from the bundle. Existing Electron installations read Darwin 23.0.0 from `latest-mac.yml`. The native updater reads `minimumSystemVersion` in the release manifest as macOS 14.0. All three checks guard the same lower bound.
 
-`desktop:prepare` builds the Computer app from reviewed source. The signing
-hook signs it with the app's Developer ID before the outer bundle is sealed.
-The Computer app retains its product icon and `com.amplefile.desktop.computer`
-identity. After signing, a bounded packaging probe uses the archived
-installation code to verify a standalone copy in a temporary private directory,
-without launching it or requesting permissions.
+Use the [native prerequisites](native-macos.md#prepare-the-mac) including full Xcode 26 or later for the Icon Composer asset catalog, the Rust toolchain, CMake and the pinned reader models. A local structural pass uses the following commands.
 
-```bash
+```sh
 npm ci
+npm run repo:check
+cargo fetch --locked --target aarch64-apple-darwin
+python3 scripts/fetch-reader-models.py
 npm run check
 npm test
+npm run desktop:prepare
+npm run desktop:check:native:mac
 npm run desktop:make:mac
 ```
 
@@ -40,8 +29,9 @@ Use the smallest lane that proves the behavior under test:
 
 | Lane | Command | Purpose |
 | --- | --- | --- |
-| UI development | `npm run local:dev` | Live renderer and local API work without packaging or Apple services. |
-| Desktop integration | `npm run desktop:smoke` | Prepared, unpackaged Electron behavior using development state. |
+| Rust development | [Development build](native-rust.md#build-the-apple-silicon-preview) | GPUI, Engine and CLI in a separate profile. |
+| Electron reference UI | `npm run local:dev` | Live renderer and local API work without packaging or Apple services. |
+| Electron reference integration | `npm run desktop:smoke` | Prepared, unpackaged Electron behavior using development state. |
 | Structural package | `npm run desktop:make:mac` | Ad hoc, separately identified DMG/ZIP package and verification; never install it as production. |
 | Interactive release candidate | `npm run desktop:rc:mac` | Developer ID-signed and app-notarized production bundle without DMG/ZIP assembly, DMG notarization, updater artifacts, or publication. |
 | Distribution candidate | `npm run desktop:make:mac:release` | Requires the exact-commit local-check receipt; produces the complete signed/notarized DMG and ZIP set plus strict verification. |
@@ -51,51 +41,11 @@ The app-only release-candidate lane is the normal packaged UI/desktop QA loop.
 It produces `out/mac-rc/mac-arm64/AmpleFile.app`, verifies the Developer ID
 signature, hardened runtime, notarization staple, Gatekeeper acceptance, and
 packaged assets, and leaves the full updater/distribution proof to the slower
-distribution lane. Electron Builder's unpacked `--dir` output has no updater
-metadata, so it cannot prove update discovery or installation.
+distribution lane. The app-only candidate omits its updater configuration.
 
-Keep the source tree unchanged while packaging. Before signing, the build
-verifies every ASAR file and block hash against the assembled bytes, including
-unpacked files. Packaged verification repeats those checks afterward, excluding
-only unpacked Mach-O binaries whose signatures legitimately changed their bytes;
-the existing code-signature checks verify those binaries. This catches source
-size changes that otherwise leave a validly signed but unreadable archive.
+The native package verifier checks every program and framework as described in [Rust on Apple silicon](native-macos.md#what-goes-in-the-bundle). Its installed CLI probe uses temporary profile data and the Engine materializes the Computer helper twice without running it. The archive helper accepts the sealed app and generates disk images, ZIP files, blockmaps and update metadata. It does not sign or publish.
 
-The renderer build for the main window and the AmpleFile Agent popover is
-archived at `dist/web-local` inside `app.asar`, beside the compiled main
-process, so the ASAR integrity fuse covers the code both windows run. The
-internal scheme serves it from the archive; nothing is copied to
-`Contents/Resources/web-local`. Packaged-asset verification compares the
-archive's `dist/web-local` with the tree's own `dist/web-local` build file
-for file, by name and SHA-256, so a missing lazily loaded chunk, font, or
-image and a stale file both fail; that is one more reason to verify a package
-from the tree that built it. It also requires both pages to name their
-scripts and stylesheets by path inside the build, and fails on a link, an
-unpacked renderer file, or a loose copy beside the archive.
-
-What stays outside the archive is not window code, but some of it is code.
-`app.asar.unpacked` holds, because
-Electron Builder unpacks any package that contains a binary or an executable
-as a whole, these packages with all their JavaScript: `jszip`, the `@napi-rs/canvas`
-native binding, and llama.cpp's
-prebuilt binaries for the search index (`@node-llama-cpp/mac-arm64-metal`,
-listed explicitly in `asarUnpack`: `llama-addon.node`, `libllama*.dylib`,
-`libggml*.dylib`, and the `libggml-*.so` backends). Electron reads
-unpacked files straight from disk, so the ASAR integrity fuse does not cover
-them at run time; the build-time hash checks above and the bundle's code
-signature do. The same holds for the icons under `Contents/Resources/assets`,
-the Computer helper, and the CLI shims under
-`Contents/bin`. List `app.asar.unpacked` in a built candidate to see the
-current set.
-
-The signing step signs every Mach-O file it finds in the bundle, those
-unpacked files included, with the app's identity: the Developer ID under the
-hardened runtime in a release, ad hoc in the smoke lane. npm ships
-llama.cpp's files ad hoc signed, so this is what lets the signed app load
-them. The strict release verifier checks each unpacked Mach-O file's
-signature: Developer ID, the app's team, and the hardened runtime in a
-release, an ad hoc signature in the smoke lane. They need no entitlements of
-their own; the index worker and the index's PDF reader run as Electron's own helper processes, their entries inside `app.asar`, with PDF.js loaded from the archive.
+The search index and Engine sections document the Electron reference built by `desktop:prepare`. Their Node, ASAR, renderer and PDF.js details apply to that reference. The Rust build compiles its own native reader and embedding worker, and verifies its copy of the same Smart Search weights.
 
 ## The search index's model and runtime
 
@@ -149,6 +99,8 @@ for permission (`scripts/verify-packaged-native-tools.mjs`). The packaged-app
 check then confirms the helper was built from this tree's
 `native/computer-control/` sources and carries their licence.
 
+## Structural checks
+
 The signed candidate uses the normal AmpleFile name, bundle identity, and
 application-data profile even outside `/Applications`. It looks like the
 installed app and shares its single-instance lock. Quit it before opening the
@@ -158,7 +110,7 @@ an isolated identity by default; a signed candidate needs an explicit
 not isolate Keychain. Check the running executable path, installed bundle
 version, and published feed version independently when reporting release state.
 
-`desktop:make:mac` is the unsigned/ad hoc structural smoke lane. It performs desktop preparation with its smoke checks, Electron Builder DMG/ZIP assembly, packaged-asset and fuse verification, updater-manifest verification, mounted-DMG inspection, checksum generation, and release-manifest generation. Installer-only DMG artwork is generated under ignored `out/generated-assets` so image encoders cannot rewrite tracked source bytes or make the guarded publisher reject its own build. The smoke build is not distributable and must not be renamed or installed over the production app.
+`npm run desktop:make:mac` produces the Rust app with an ad hoc signature. It prepares the model and artwork, assembles the bundle, builds the DMG and ZIP and verifies the extracted copies. The ZIP and DMG metadata are for validation. This app never checks the production feed.
 
 Expected Apple silicon outputs:
 
@@ -171,9 +123,11 @@ Expected Apple silicon outputs:
 - `out/builder/AmpleFile-mac-release-manifest.json`
 - `out/builder/AmpleFile-mac-release-manifest.txt`
 
-Use `-- --arch x64` after a build command when an Intel candidate is required. An Intel artifact is not releasable until it receives a real Intel launch and updater smoke.
+Only Apple silicon is supported. The native package command rejects x64.
 
 ## The AmpleFile Engine
+
+The Electron reference uses the following development build path. The Rust package instead compiles `amplefile-engine` from the Cargo workspace.
 
 `npm run engine:build` (in `desktop:prepare`, after the index model) builds the
 [AmpleFile Engine](development.md#amplefile-engine) into the ignored
@@ -203,22 +157,22 @@ Do not interactively launch an ad hoc candidate under a normal macOS account. An
 Use a Developer ID-signed candidate for interactive checks on the release workstation:
 
 ```bash
-AMPLEFILE_DESKTOP_STATE_DIR=/tmp/amplefile-macos-smoke \
-  out/mac-rc/mac-arm64/AmpleFile.app/Contents/MacOS/AmpleFile
+scratch=$(mktemp -d /private/tmp/af-rc.XXXXXX)
+export AMPLEFILE_DESKTOP_STATE_DIR="$scratch/profile"
+export AMPLEFILE_CLI_STATE_DIR="$scratch/profile"
+export PI_CODING_AGENT_DIR="$scratch/pi"
+out/mac-rc/mac-arm64/AmpleFile.app/Contents/MacOS/AmpleFile
 ```
 
-That app-only path exists after `npm run desktop:rc:mac`; the complete distribution candidate remains at `out/builder/mac-arm64/AmpleFile.app`. The ad hoc executable is `out/builder/mac-arm64/AmpleFile Local Smoke.app/Contents/MacOS/AmpleFile Local Smoke`. Exercise first run, connecting and creating Connected Folders, the file manager's sidebar and contents, the Worker panel (Info, History, and its Chats), Settings and its Computer Control page, native file actions, menus, window close and reopen, and sleep/wake continuity. The profile override isolates CLI requests, app files, and preferences, but it is not a Keychain boundary. A separate disposable macOS account is the alternative for interactive ad hoc testing.
+The app-only command stages the signed app under `out/mac-rc`. The full distribution stages it under `out/builder/mac-arm64/AmpleFile.app`. The structural app is named `AmpleFile Local Smoke.app`. Keep the latter out of Applications.
 
 The packaged CLI can be tested directly:
 
 ```bash
-AMPLEFILE_DESKTOP_STATE_DIR=/tmp/amplefile-macos-smoke \
-AMPLEFILE_CLI_STATE_DIR=/tmp/amplefile-macos-smoke \
-AMPLEFILE_CLI_APP="$PWD/out/mac-rc/mac-arm64/AmpleFile.app/Contents/MacOS/AmpleFile" \
-  out/mac-rc/mac-arm64/AmpleFile.app/Contents/bin/amplefile context --json
+out/mac-rc/mac-arm64/AmpleFile.app/Contents/bin/amplefile context --json
 ```
 
-The app adds `Contents/bin` to child-process `PATH`. A DMG must not edit a person's shell profile. Making `amplefile` available in other Terminal sessions is an explicit action: **Settings → Command Line → Add to Terminal**.
+Use the same disposable state and CLI directories in the shell running the command. The CLI uses a local socket for acts. See [the Rust CLI](amplefile-agent-and-cli.md#rust-preview) for identity, installation and terminal setup. An explicit state path isolates app state. AI agent apps can still access their own accounts and resources, so choose their profiles separately.
 
 ## Signing configuration
 
@@ -320,11 +274,11 @@ npm run desktop:release:mac:check -- --status
 ```
 
 The first command runs a fresh `npm ci`, `npm run check`, the complete
-`npm test`, and `npm run desktop:prepare`. Fresh installs
+`npm test`, `npm run desktop:prepare` and `npm run desktop:check:native:mac`. Fresh installs
 explicitly enable permitted scripts and development dependencies, reject dry-run
 behavior, and use `/bin/sh`; the check also clears test-filter environment flags.
 Only success writes `out/release-checks/local-verification.json`, binding the
-SHA, tree, build-input fingerprint, Node/npm versions, dependency lockfile hashes, and each
+SHA, tree, build-input fingerprint, Node, npm, Rust, Cargo, CMake, Xcode, SDK, dependency lockfile hashes and each
 completed stage. Publication requires that same toolchain and dependency state.
 A new run removes old evidence before starting; a failure or source change cannot leave a valid
 success receipt. The status command is read-only. Run the checks after the
@@ -355,6 +309,10 @@ See [macOS release runbook](macos-release.md) for the exact repeatable procedure
 
 ## Keychain behavior
 
+Rust uses the selected AI agent app’s sign-in. Image keys use the native Engine’s credential storage. The Computer helper’s Accessibility and Screen Recording grants belong to macOS. A permission check and renewed consent may be needed when switching signing identities.
+
+The following recovery procedure is specific to the Electron reference. Do not use it for Rust credentials or Computer Control permissions.
+
 The first file manager window opens without a Keychain operation. Chromium
 acquires the packaged browser's cookie encryption key on a worker thread when
 it loads persistent cookies. The file manager uses a session header for its
@@ -374,7 +332,10 @@ Do not diagnose this with `security find-generic-password ... -g`: `-g` requests
 
 ## Code map
 
-- `electron-builder.desktop.cjs`: targets, the update feed written into the packaged app, Mac identity, entitlements, icon, DMG layout, and what is archived in `app.asar`.
+- `scripts/mac-native/config.mjs` defines the build identities, version, feed, compiler environment and signing choices.
+- `scripts/mac-native/build.mjs` assembles and signs native apps. `scripts/mac-native/archive.cjs` selects the DMG layout and publication metadata from `electron-builder.desktop.cjs`.
+- `scripts/mac-native/verify.mjs` verifies the signed programs, helper seal, CLI, resources and archive contents.
+- `crates/amplefile-platform/src/mac_update` reads the feed, validates downloads and bridges to Squirrel.Mac. `crates/amplefile-desktop/src/mac_updates.rs` owns the update UI.
 - `scripts/mac-release-feed.cjs`: the repository the packaged app checks for updates and a release is published to, for the builder configuration, every release script, and the website.
 - `desktop/src/renderer-protocol.ts`: where the renderer build lives and how the internal scheme serves it.
 - `scripts/verify-packaged-app-assets.mjs`: packaged layout, fuses, and ASAR integrity; `scripts/verify-packaged-renderer.mjs` is its check that the archive holds the renderer build.
@@ -398,5 +359,5 @@ Do not diagnose this with `security find-generic-password ... -g`: `-g` requests
 - `scripts/verify-mac-release.mjs`: bundle, signature, updater, manifest, checksum, and mounted-DMG verification.
 - `scripts/verify-installed-mac-app.mjs`: installed version/feed/signature/notarization verification without Keychain reads.
 - `scripts/reset-mac-safe-storage.mjs`: narrow ad hoc-to-Developer-ID credential recovery helper.
-- `desktop/src/updater.ts`: the update state machine over Squirrel.Mac.
-- `desktop/cli/amplefile-cli.jxa.js`: macOS protocol-v1 CLI helper.
+- `desktop/src/updater.ts` implements the Electron reference updater.
+- `desktop/cli/amplefile-cli.jxa.js` supplies the Electron reference CLI helper.

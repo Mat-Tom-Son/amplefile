@@ -1,5 +1,5 @@
-//! Device preferences are queried off the UI thread. A missing/unsupported
-//! desktop service leaves individual preferences at the host defaults.
+//! Linux reads device preferences off the UI thread. The Mac window reads
+//! AppKit preferences on the main thread before its first paint.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DeviceAppearance {
     pub contrast: bool,
@@ -262,40 +262,3 @@ mod linux {
 }
 #[cfg(target_os = "linux")]
 pub use linux::{kde_window_buttons, watch_device_appearance};
-
-#[cfg(target_os = "macos")]
-pub fn device_appearance() -> DeviceAppearance {
-    fn read(domain: &str, key: &str) -> Option<String> {
-        let result = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", domain, key])
-            .output()
-            .ok()?;
-        result
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&result.stdout).trim().to_owned())
-    }
-    let accessibility = |k| {
-        read("com.apple.universalaccess", k)
-            .as_deref()
-            .is_some_and(|s| matches!(s, "1" | "true" | "YES"))
-    };
-    let accent = read("-g", "AppleAccentColor").and_then(|v| match v.as_str() {
-        "-1" => Some(0x8e8e93),
-        "0" => Some(0xff3b30),
-        "1" => Some(0xff9500),
-        "2" => Some(0xffcc00),
-        "3" => Some(0x34c759),
-        "4" => Some(0x007aff),
-        "5" => Some(0xaf52de),
-        "6" => Some(0xff2d55),
-        _ => None,
-    });
-    DeviceAppearance {
-        accent,
-        contrast: accessibility("increaseContrast"),
-        motion: accessibility("reduceMotion"),
-        opaque: accessibility("reduceTransparency"),
-        prefers_light: None,
-    }
-}

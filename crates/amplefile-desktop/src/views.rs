@@ -296,7 +296,7 @@ impl FileManager {
                 cx,
             );
         }
-        let (heading, layout) = self.folder_heading(connected, pane, window, cx);
+        let (heading, layout, tile_height) = self.folder_heading(connected, pane, window, cx);
         let count = places::item_count(self.browser.entries.len());
         let ui = crate::appearance::ui();
         let scroll = &crate::semantics::FocusScroll::Pane(pane.clone());
@@ -338,7 +338,7 @@ impl FileManager {
                 .is_some_and(|status| status.master_enabled)
                 || self.search.smart.error.is_some()
             {
-                controls = controls.child(self.smart_search_tile(scroll, cx));
+                controls = controls.child(self.smart_search_tile(tile_height, scroll, cx));
             }
             if let Some(e) = &self.search.smart.error {
                 content = content.child(caption(e.clone()));
@@ -355,7 +355,9 @@ impl FileManager {
                         .size(ButtonSize::Tile)
                         .icon("options")
                         .fill_row()
-                        .build(),
+                        .build()
+                        .into_element()
+                        .min_h(tile_height),
                     cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.nav.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
@@ -367,7 +369,9 @@ impl FileManager {
             content = content.children(self.automation_read_notice(cx));
             let all_templates = self.inspector.folder_panel.templates.clone();
             if !all_templates.is_empty() {
-                use crate::controls::{AutomationSwitch, DisclosureBody, disclosure_caret};
+                use crate::controls::{
+                    AutomationSwitch, DisclosureBody, DisclosureRows, disclosure_caret,
+                };
                 use amplefile_desktop::ui::motion::DISCLOSURE_HOVER_MS;
 
                 let automations_focus = self
@@ -482,6 +486,12 @@ impl FileManager {
                     || self.inspector.folder_panel.templates_loading
                     || self.inspector.folder_panel.templates_error.is_some();
                 let can_generate = self.can_generate_automation_ideas(cx);
+                let rows = DisclosureRows::default();
+                let (min_row, padding) = amplefile_desktop::ui::FolderHeader::automation_row(
+                    pane.bounds().size.height,
+                    ui.metrics,
+                    templates.len(),
+                );
                 let body = expanded.then(|| {
                     let mut wrapper = column()
                         .w_full()
@@ -559,7 +569,8 @@ impl FileManager {
                                 let control = Toggle::render(ui, title.clone(), trailing)
                                     .id(id.clone())
                                     .group(row_group)
-                                    .min_h(ui.metrics.info_row().ceil())
+                                    .min_h(min_row)
+                                    .py(padding)
                                     .line_height(ui.metrics.line(tokens::Text::Body).ceil())
                                     .border_b(Pixels::ZERO)
                                     .rounded(tokens::RADIUS_CARD)
@@ -587,7 +598,7 @@ impl FileManager {
                                         }),
                                     )
                             }));
-                        wrapper = wrapper.child(card);
+                        wrapper = wrapper.child(rows.track(card));
                     }
                     if !hide_generate {
                         let description = Description::new(
@@ -643,7 +654,11 @@ impl FileManager {
                         .min_w_0()
                         .mt(layout.section_gap)
                         .child(heading)
-                        .child(DisclosureBody::new("automation-body", body)),
+                        .child(
+                            DisclosureBody::new("automation-body", body)
+                                .with_rows(rows)
+                                .reveal_in(scroll, ui.metrics.automation_heading()),
+                        ),
                 );
             }
         }

@@ -25,6 +25,51 @@ fn info_uses_the_actual_suggestions_and_gives_the_controls_room() {
 }
 
 #[test]
+fn short_automation_lists_preserve_three_rows_with_two_wrapped_labels() {
+    use amplefile_desktop::ui::{FolderHeader, tokens::*};
+    use gpui::px;
+    let metrics = Metrics {
+        text_scale: TextScale::Large,
+        density: Density::Spacious,
+    };
+    let room = px(194.);
+    let (single, pad) = FolderHeader::automation_row(room, metrics, 4);
+    let two_lines = (metrics.line(Text::Body).ceil() + pad) * 2.;
+    assert!(single >= metrics.standard_button());
+    assert!(
+        metrics.automation_heading() + SPACE_4 + BORDER + single + two_lines * 2. + SPACE_12 * 2.
+            <= room
+    );
+    for (height, count) in [(room, 2), (px(600.), 4)] {
+        assert_eq!(
+            FolderHeader::automation_row(height, metrics, count),
+            (metrics.info_row().ceil(), SPACE_6)
+        );
+    }
+}
+
+#[test]
+fn info_keeps_the_automation_heading_above_the_message_box_with_two_tile_rows() {
+    use amplefile_desktop::ui::FolderHeader;
+    use gpui::px;
+    let metrics = Metrics {
+        text_scale: TextScale::Large,
+        density: Density::Spacious,
+    };
+    let height = FolderHeader::tile_height(px(194.), metrics, true);
+    assert!(height >= metrics.standard_button());
+    assert!(height * 2. + px(119.5) <= px(194.));
+    assert_eq!(
+        FolderHeader::tile_height(px(311.), metrics, true),
+        metrics.tile()
+    );
+    assert_eq!(
+        FolderHeader::tile_height(px(194.), metrics, false),
+        metrics.tile()
+    );
+}
+
+#[test]
 fn folder_header_stays_stable_across_every_size_and_reclaims_space() {
     use amplefile_desktop::ui::FolderHeader;
     use gpui::px;

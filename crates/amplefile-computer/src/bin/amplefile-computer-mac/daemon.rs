@@ -113,8 +113,9 @@ pub fn serve() -> io::Result<()> {
     let dir = socket.parent().ok_or_else(denied)?;
     let m = fs::symlink_metadata(dir)?;
     // SAFETY: geteuid takes no pointers and only reads process credentials.
+    let owner = unsafe { libc::geteuid() };
     if !m.is_dir()
-        || m.uid() != unsafe { libc::geteuid() }
+        || m.uid() != owner
         || m.mode() & 0o077 != 0
         || socket.file_name().is_none_or(|v| v != "s")
     {

@@ -100,7 +100,8 @@ impl Settings {
                 s.limits_open = !s.limits_open;
                 cx.notify();
             }),
-        );
+        )
+        .reveal_in(&self.navigation.body);
         if !open {
             return col().mt(SPACE_12).child(disclosure);
         }

@@ -539,6 +539,10 @@ impl FileManager {
                 list.border_t(tokens::BORDER)
                     .border_color(rgb(Color::Border))
             });
+        #[cfg(target_os = "macos")]
+        {
+            list = crate::mac_menu::file_edits(list, &self.focus);
+        }
         if self.nav.special.is_none() {
             if drop_feedback {
                 // Keep the outline's state out of the virtual list's element IDs.

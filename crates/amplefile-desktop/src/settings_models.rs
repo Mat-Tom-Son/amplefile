@@ -110,8 +110,8 @@ impl Settings {
         self.model_row = None;
         self.change(move |h| h.choose_model(scope.as_deref(), None, choice), cx);
     }
-    pub(super) fn model(&self, width: f32, cx: &Context<Self>) -> Div {
-        let columns = ModelColumns::for_width(width);
+    pub(super) fn model(&self, width: gpui::Pixels, cx: &Context<Self>) -> Div {
+        let columns = ModelColumns::for_width(width, crate::appearance::ui().metrics);
         let ready = self.catalog.iter().any(HarnessModels::ready);
         let mut content = col().gap(SPACE_18);
         if self.model_rows.is_empty() && self.busy {

@@ -1057,6 +1057,8 @@ impl Engine {
 
 #[cfg(target_os = "linux")]
 pub use amplefile_computer::run_linux_helper;
+#[cfg(target_os = "macos")]
+pub use amplefile_computer::verify_mac_installation;
 
 #[cfg(test)]
 mod turn_listing_tests {

@@ -690,11 +690,14 @@ fn provider_row_layout(
         .border_color(crate::appearance::rgb(Color::Border))
         .child(
             row()
+                // Keep the status and its buttons together. On a narrow page
+                // give them another line before the description loses words.
+                .flex_wrap()
                 .gap(SPACE_12)
                 .child(
                     col()
                         .gap(SPACE_1)
-                        .min_w_0()
+                        .min_w(ui.metrics.font(Text::Description) * 12.)
                         .flex_1()
                         .child(
                             ui.metrics
@@ -704,18 +707,24 @@ fn provider_row_layout(
                         )
                         .child(note(detail.to_owned())),
                 )
-                .child(crate::semantics::text(
-                    status_id,
-                    summary,
-                    note(status).flex_shrink_0().when(ready, |v| {
-                        v.text_color(ui.palette.link)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    }),
-                ))
                 .child(
-                    actions
-                        .min_w(PROVIDER_DETAIL_ACTION_MIN_WIDTH)
-                        .justify_end(),
+                    row()
+                        .ml_auto()
+                        .gap(SPACE_12)
+                        .flex_shrink_0()
+                        .child(crate::semantics::text(
+                            status_id,
+                            summary,
+                            note(status).when(ready, |v| {
+                                v.text_color(ui.palette.link)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            }),
+                        ))
+                        .child(
+                            actions
+                                .min_w(PROVIDER_DETAIL_ACTION_MIN_WIDTH)
+                                .justify_end(),
+                        ),
                 ),
         )
 }

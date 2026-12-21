@@ -48,7 +48,7 @@ mod lineage;
 mod login_environment;
 mod management;
 mod receipt_journal;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod release_handoff;
 mod suggestions;
 mod templates;
@@ -965,8 +965,9 @@ fn serve_with_owner(
         Err(fs::TryLockError::WouldBlock) => return Ok(()),
         Err(fs::TryLockError::Error(e)) => return Err(e.into()),
     }
-    #[cfg(target_os = "linux")]
-    let release_lock = amplefile_core::identity::RELEASED_LINUX
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let release_lock = (amplefile_core::identity::RELEASED_LINUX
+        || amplefile_core::identity::MAC_PACKAGED)
         .then(|| release_handoff::ProfileLock::acquire(root))
         .transpose()?;
     let (endpoint, listener) = Endpoint::listen(&state)?;
@@ -1102,7 +1103,7 @@ fn serve_with_owner(
     server.window.endpoint.remove_socket();
     server.general.endpoint.remove(&state);
     drop(server);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     drop(release_lock);
     drop(lock);
     drop(desktop_lease);

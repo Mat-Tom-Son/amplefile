@@ -19,9 +19,16 @@ fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> 
     if let Some(profile) = std::env::var_os(FIXTURE) {
         let profile = Path::new(&profile);
         amplefile_host::own_desktop_session(profile)?;
-        let desktop = HostClient::launch(profile)?;
+        let _desktop = HostClient::launch(profile)?;
         assert!(profile.join("shell-finished").is_file());
-        desktop.shutdown()?;
+        HostClient::shutdown_desktop_for_restart(profile)?;
+        assert_eq!(
+            HostClient::launch(profile)
+                .err()
+                .expect("desktop is quitting")
+                .kind(),
+            io::ErrorKind::ConnectionAborted
+        );
         return Ok(());
     }
 

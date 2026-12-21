@@ -3,7 +3,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::views::row;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, UpdateRow, tokens};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use amplefile_desktop::ui::{NavRow, NavRowKind};
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use amplefile_host::HostClient;
@@ -16,6 +16,7 @@ use std::{
 pub(crate) struct UpdateCards {
     rows: HashMap<Harness, UpdateCard>,
     expanded: bool,
+    scroll: gpui::ScrollHandle,
 }
 
 struct UpdateCard {
@@ -196,6 +197,74 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
     .detach();
 }
 
+#[cfg(target_os = "macos")]
+fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
+    use crate::mac_updates::{Indicator, Updates};
+    let update = Updates::view(cx)?;
+    let indicator = update.sidebar?;
+    let ui = crate::appearance::ui();
+    let label = indicator.label(width / ui.metrics.text_scale.factor());
+    let (icon, color) = match indicator {
+        Indicator::Offer(_) | Indicator::Download(_) => ("downloads", ui.palette.link),
+        Indicator::Restart | Indicator::Installing => ("refresh", ui.palette.link),
+        Indicator::Failed => ("warning", ui.palette.danger),
+    };
+    let about = indicator.opens_about();
+    let message = update.message.clone();
+    let button = NavRow::render(
+        ui,
+        "sidebar-installed-update",
+        NavRowKind::Footer,
+        false,
+        icons::glyph(icon, tokens::ICON).text_color(color),
+        ui.ellipsis(label, tokens::Text::Body).flex_1(),
+    )
+    .tooltip(move |_, cx| crate::controls::tooltip(message.clone(), cx));
+    let announcement = indicator.announce().then(|| {
+        Description::new(
+            "installed-update-announcement",
+            Role::Status,
+            update.message.clone(),
+        )
+        .properties(|node| node.set_live(accesskit::Live::Polite))
+        .wrap(div().size_0())
+    });
+    let accessible_name = if about {
+        format!("Show Update Details. {}", update.message)
+    } else if update.enabled {
+        format!("{}. {}", update.action, update.message)
+    } else {
+        update.message
+    };
+    let description = Description::new("sidebar-installed-update", Role::Button, accessible_name);
+    let action = if update.enabled || about {
+        description
+            .press(
+                button,
+                cx.listener(move |s, _, window, cx| {
+                    if about {
+                        crate::settings::open(
+                            s.state.clone(),
+                            s.nav.folder.clone(),
+                            crate::settings::Page::About,
+                            cx,
+                        );
+                    } else {
+                        Updates::act(&s.state, window, cx);
+                    }
+                }),
+            )
+            .inset_focus()
+            .into_any_element()
+    } else {
+        description
+            .properties(|node| node.set_disabled())
+            .wrap(button)
+            .into_any_element()
+    };
+    Some(column().children(announcement).child(action))
+}
+
 #[cfg(target_os = "linux")]
 fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
     use crate::installed_updates::{InstalledUpdate, Status};
@@ -273,14 +342,38 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
     Some(column().children(announcement).child(button))
 }
 
+fn provider_height(height: gpui::Pixels, row: gpui::Pixels) -> gpui::Pixels {
+    // The app update and Settings stay below this scroller. Keep the
+    // disclosure and three offers in view, and end on a whole provider row.
+    let slots = (f32::from(height) * 0.36 / f32::from(row)).floor().max(4.);
+    row * slots
+}
+
+fn provider_label(harness: Harness, grouped: bool, scaled_width: f32) -> String {
+    // Keep the full action and version on the tooltip and accessibility node.
+    let app = match harness {
+        Harness::Copilot if scaled_width < 181. => "Copilot",
+        Harness::ClaudeCode if scaled_width < 160. => "Claude",
+        _ => harness.label(),
+    };
+    if grouped || scaled_width < 198. {
+        app.to_owned()
+    } else {
+        format!("Update {app}")
+    }
+}
+
 pub(super) fn footer(
-    _width: f32,
+    width: f32,
     cards: &mut UpdateCards,
+    focus: gpui::FocusHandle,
     window: &Window,
     cx: &Context<FileManager>,
 ) -> impl IntoElement {
     let updates = cx.global::<Updates>();
     let ui = crate::appearance::ui();
+    let scaled_width = width / ui.metrics.text_scale.factor();
+    let scroll = crate::semantics::FocusScroll::Pane(cards.scroll.clone());
     let mut providers = column();
     // Several background offers can displace the places a person came to
     // navigate. A disclosure groups idle offers only. Work and failures stay
@@ -295,11 +388,16 @@ pub(super) fn footer(
     let grouped = offers > 1;
     if grouped {
         let expanded = cards.expanded;
-        let label = format!("Updates ({offers})");
+        let label = format!("AI Updates ({offers})");
+        let compact = scaled_width < 178.;
         let control = UpdateRow::command(
             ui,
             "updates-disclosure",
-            label.clone(),
+            if compact {
+                "AI Updates".to_owned()
+            } else {
+                label.clone()
+            },
             appearance::rgb(Color::ActiveSelection),
             false,
         )
@@ -312,6 +410,7 @@ pub(super) fn footer(
         );
         providers = providers.child(
             Description::new("updates-disclosure", Role::Button, label)
+                .reveal_in(&scroll)
                 .properties(move |node| node.set_expanded(expanded))
                 .press(
                     control,
@@ -369,8 +468,8 @@ pub(super) fn footer(
         let main = UpdateRow::command(
             ui,
             id,
-            if grouped && matches!(update, Update::Available(_)) {
-                app.to_owned()
+            if matches!(update, Update::Available(_)) {
+                provider_label(harness, grouped, scaled_width)
             } else {
                 label.clone()
             },
@@ -381,8 +480,9 @@ pub(super) fn footer(
             Update::Available(version) => {
                 let version = version.clone();
                 let tooltip = format!("Update {app} to {version}");
-                let main = main.tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
-                let description = Description::new(id, Role::Button, label);
+                let main = UpdateRow::with_dismiss_space(main)
+                    .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
+                let description = Description::new(id, Role::Button, label).reveal_in(&scroll);
                 let main = if disabled {
                     description
                         .properties(|node| node.set_disabled())
@@ -400,6 +500,7 @@ pub(super) fn footer(
                     Role::Button,
                     hide_label,
                 )
+                .reveal_in(&scroll)
                 .press(
                     UpdateRow::hide(ui, ("hide-update", harness as usize), "Hide")
                         .when(focused_inside, |hide| hide.opacity(1.)),
@@ -431,7 +532,7 @@ pub(super) fn footer(
                     .variant(ButtonVariant::Plain)
                     .disabled(disabled)
                     .build();
-                let description = Description::new(id, Role::Button, label);
+                let description = Description::new(id, Role::Button, label).reveal_in(&scroll);
                 let action = if disabled {
                     description
                         .properties(|node| node.set_disabled())
@@ -453,7 +554,62 @@ pub(super) fn footer(
                 }),
         );
     }
-    #[cfg(target_os = "linux")]
-    let providers = providers.children(installed_update(_width, cx));
-    providers
+    let height = provider_height(window.viewport_size().height, ui.metrics.nav_row());
+    let providers = crate::controls::scroll_pane(
+        "sidebar-updates-scrollbar",
+        providers
+            .id("sidebar-updates")
+            .px(tokens::SIDEBAR_INSET)
+            .min_h_0()
+            .max_h(height)
+            .overflow_y_scroll(),
+        &cards.scroll,
+        focus,
+        appearance::rgb(Color::Sidebar),
+    )
+    // Keep the scrollbar in the outer gutter, away from the dismiss buttons.
+    .mx(-tokens::SIDEBAR_INSET)
+    // A normal pane fills the remainder of the window. This one needs
+    // its intrinsic height, including when just the disclosure is visible.
+    .flex_initial()
+    .flex_shrink_0();
+    let footer = column().child(providers);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let footer = footer.children(installed_update(width, cx));
+    footer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_provider_labels_remain_distinct_next_to_dismiss() {
+        let width = f32::from(tokens::SIDEBAR_MIN_WIDTH) / tokens::TextScale::Large.factor();
+        let labels = Harness::ALL.map(|h| provider_label(h, true, width));
+        assert_eq!(labels.iter().collect::<HashSet<_>>().len(), labels.len());
+        assert!(labels.iter().all(|name| name.len() <= 11));
+        assert_eq!(
+            provider_label(Harness::Copilot, false, 250.),
+            "Update GitHub Copilot"
+        );
+    }
+
+    #[test]
+    fn provider_area_ends_on_a_whole_row_even_at_large_text_and_low_heights() {
+        for density in [tokens::Density::Standard, tokens::Density::Spacious] {
+            let row = tokens::Metrics {
+                text_scale: tokens::TextScale::Large,
+                density,
+            }
+            .nav_row();
+            assert_eq!(
+                provider_height(tokens::FILE_WINDOW_MIN_HEIGHT, row),
+                row * 4.
+            );
+            let threshold = row * (6. / 0.36);
+            assert_eq!(provider_height(threshold - tokens::SPACE_1, row), row * 5.);
+            assert_eq!(provider_height(threshold + tokens::SPACE_1, row), row * 6.);
+        }
+    }
 }

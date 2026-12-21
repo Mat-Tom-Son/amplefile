@@ -16,7 +16,7 @@ that proves the requested behavior.
    release lane.
 2. Inspect `git status --short`, `package.json` version, the current branch and
    commit, and the requested outcome. Preserve unrelated worktree changes.
-3. Use Node 24 for signed, notarized, or public release evidence.
+3. Use Node 24 for signed, notarized, or public release evidence. Prepare the Rust toolchain and models as documented in [Rust on Apple silicon](../../../docs/native-macos.md#prepare-the-mac).
 4. Inspect `.env.macos.local` only for variable presence. Never print, copy,
    commit, or request secret values. Do not use Keychain commands that reveal a
    secret.
@@ -28,7 +28,7 @@ that proves the requested behavior.
    `npm run desktop:release:mac:check` on that final clean commit with Node 24
    on an Apple-silicon Mac with supported npm and Google Chrome for the real
    CSS tests. It runs a fresh `npm ci`, `npm run check`, the complete
-   `npm test`, and `npm run desktop:prepare`. A successful receipt pins the
+   `npm test`, `npm run desktop:prepare` and `npm run desktop:check:native:mac`. A successful receipt pins the
    exact SHA, tree, build-input fingerprint, runtime, and completed stages.
    Use `-- --status` to validate it read-only. An older commit's receipt
    cannot carry across a merge.
@@ -49,10 +49,10 @@ that proves the requested behavior.
 
 ## Choose the lane
 
-- Use `npm run local:dev` for live renderer/local API work.
+- Build the [Rust development app](../../../docs/native-rust.md#build-the-apple-silicon-preview) for isolated Mac UI work. Use `npm run local:dev` for the Electron renderer and local API reference.
 - Use `npm run desktop:smoke` for unpackaged Electron integration.
 - Use `npm run desktop:make:mac` for the separately identified, ad hoc
-  structural DMG/ZIP lane. Never rename or install that output as production.
+  structural Rust DMG/ZIP lane. Never rename or install that output as production.
 - Use `npm run desktop:rc:mac` for interactive packaged QA. This creates a
   production-identity app that is Developer ID-signed, app-notarized, stapled,
   and Gatekeeper-checked under `out/mac-rc`, but deliberately omits updater and

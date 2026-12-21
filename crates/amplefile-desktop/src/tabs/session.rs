@@ -17,6 +17,8 @@ pub(super) struct SavedTabs {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct SavedTab {
     pub(super) location: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) folder_drafts: Vec<folder_drafts::FolderDraft>,
     pub(super) back: Vec<SavedPlace>,
     pub(super) forward: Vec<SavedPlace>,
     #[serde(default)]
@@ -129,6 +131,7 @@ impl SavedTab {
         });
         Self {
             view: saved_view,
+            folder_drafts: view.folder_drafts(cx),
             location: view.nav.path.as_os_str().as_bytes().to_vec(),
             recents: view.nav.special == Some(SpecialPlace::Recents),
             trash: view
@@ -145,6 +148,10 @@ impl FileTabs {
         if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
             tab.read(cx).flush_chat_draft(cx);
         }
+        self.save_session(cx);
+    }
+
+    pub(super) fn save_session(&self, cx: &App) {
         let Some(file) = &self.session else { return };
         let tabs = self
             .tabs

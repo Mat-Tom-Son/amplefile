@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
+import metadataModule from "./mac-update-metadata.cjs";
 
 const { macReleaseRepository } = feedModule;
 
@@ -48,8 +49,32 @@ export async function readPublicUpdateFeed({ feed, fetch = globalThis.fetch }) {
   return { feed: feed.slug, tag, version, path, downloadUrl: `${base}/download/${tag}/${path.replace(/ /g, "-")}` };
 }
 
+// Check the unversioned endpoint used by the Rust app separately. GitHub's
+// latest pointer and Electron's tag-specific metadata must describe one ZIP.
+export async function readNativeUpdateFeed({ feed, served, productName, fetch = globalThis.fetch }) {
+  const base = `https://github.com/${feed.owner}/${feed.repo}/releases`;
+  const manifest = JSON.parse(await request(fetch, `${base}/latest/download/${productName}-mac-release-manifest.json`, "*/*"));
+  const { version, runtime, minimumSystemVersion } = manifest;
+  const name = `${productName}-${version}-mac-arm64.zip`;
+  const zips = manifest.artifacts?.filter?.(artifact => artifact.name?.endsWith(".zip"));
+  if (manifest.productName !== productName || manifest.unsignedSmokeBuild !== false
+    || manifest.platform !== "darwin" || manifest.arch !== "arm64"
+    || manifest.feed?.owner !== feed.owner || manifest.feed?.repo !== feed.repo
+    || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+    || version !== served.version || served.tag !== `v${version}` || served.path !== name
+    || zips?.length !== 1 || zips[0].name !== name || !Number.isSafeInteger(zips[0].bytes)
+    || zips[0].bytes <= 0 || !/^[a-f0-9]{64}$/.test(zips[0].sha256)) {
+    throw new Error("The native release manifest and installed Mac update feed disagree.");
+  }
+  if (runtime === undefined && minimumSystemVersion === undefined) return { runtime: "electron", archive: zips[0] };
+  if (runtime !== "rust" || minimumSystemVersion !== metadataModule.nativeMinimumMacVersion.macOS) {
+    throw new Error("The Mac release has the wrong runtime or minimum OS.");
+  }
+  return { runtime, minimumSystemVersion, archive: zips[0] };
+}
+
 async function request(fetch, url, accept) {
-  const response = await fetch(url, { headers: { Accept: accept }, redirect: "follow" });
+  const response = await fetch(url, { headers: { Accept: accept }, redirect: "follow", signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
   return response.text();
 }
@@ -73,8 +98,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (expectedVersion && served.version !== expectedVersion) {
       throw new Error(`${served.feed} offers ${served.version} (${served.tag}); expected ${expectedVersion}.`);
     }
+    const release = await readNativeUpdateFeed({ feed, served, productName: identity.productName });
     console.log(`${served.feed} offers ${identity.productName} ${served.version} from ${served.tag}.`);
     console.log(`Update archive: ${served.downloadUrl}`);
+    console.log(`The ${release.runtime} release manifest names the same ZIP (${release.archive.bytes} bytes, SHA-256 ${release.archive.sha256}).`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

@@ -34,14 +34,14 @@ pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
 }
 
 fn write_files(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<isize> {
+    // SAFETY: AppKit exports this immutable file URL type on every supported Mac.
+    let file_url = unsafe { NSPasteboardTypeFileURL };
     let mut items = Vec::with_capacity(paths.len());
     for path in paths {
         let url = Url::from_file_path(path)
             .map_err(|_| io::Error::other("Copy requires an absolute path."))?;
         let item = NSPasteboardItem::new();
-        if !item.setString_forType(&NSString::from_str(url.as_str()), unsafe {
-            NSPasteboardTypeFileURL
-        }) {
+        if !item.setString_forType(&NSString::from_str(url.as_str()), file_url) {
             return Err(io::Error::other("Could not prepare the files for Finder."));
         }
         items.push(ProtocolObject::from_retained(item));
@@ -58,10 +58,12 @@ fn write_files(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<isize> {
 }
 
 fn read_files(board: &NSPasteboard, generation: isize) -> io::Result<Vec<PathBuf>> {
+    // SAFETY: AppKit exports this immutable file URL type on every supported Mac.
+    let file_url = unsafe { NSPasteboardTypeFileURL };
     let mut paths = Vec::new();
     if let Some(items) = board.pasteboardItems() {
         for item in items.iter() {
-            let Some(value) = item.stringForType(unsafe { NSPasteboardTypeFileURL }) else {
+            let Some(value) = item.stringForType(file_url) else {
                 // Do not infer a file selection from plain text or paste only
                 // part of a mixed selection.
                 return Ok(Vec::new());
@@ -172,9 +174,16 @@ pub fn is_cut(path: &Path, cx: &App) -> bool {
 mod tests {
     use super::*;
 
+    // pasteboardWithUniqueName can return the same name to tests running
+    // on different threads in the same instant. Never use the general board.
+    fn test_board() -> objc2::rc::Retained<NSPasteboard> {
+        let name = NSString::from_str(&format!("AmpleFile-Test-{}", Uuid::new_v4()));
+        NSPasteboard::pasteboardWithName(&name)
+    }
+
     #[test]
     fn finder_items_round_trip_and_a_fresh_copy_survives_cancel() -> io::Result<()> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let board = test_board();
         let paths = [
             PathBuf::from("/tmp/one two#%.txt"),
             PathBuf::from("/tmp/ 🦊.txt "),
@@ -194,7 +203,7 @@ mod tests {
 
     #[test]
     fn text_that_looks_like_a_file_url_is_not_a_file() -> io::Result<()> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let board = test_board();
         let text = NSString::from_str("file:///tmp/plain");
         board.clearContents();
         assert!(board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*text)])));

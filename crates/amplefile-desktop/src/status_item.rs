@@ -5,6 +5,7 @@ use gpui::Global;
 enum Command {
     Agent,
     Window,
+    Updates,
     Quit,
 }
 #[cfg(target_os = "macos")]
@@ -81,7 +82,11 @@ pub fn start(state: PathBuf, cx: &mut App) {
         let agent = MenuItem::new("AmpleFile Agent", true, None);
         let window = MenuItem::new("New Window", true, None);
         let quit = MenuItem::new("Quit AmpleFile", true, None);
-        if menu.append_items(&[&agent, &window, &quit]).is_err() {
+        let updates = MenuItem::new("Check for Updates…", true, None);
+        if menu.append_items(&[&agent, &window]).is_err()
+            || (amplefile_platform::mac_update::enrolled() && menu.append(&updates).is_err())
+            || menu.append(&quit).is_err()
+        {
             return;
         }
         let item = TrayIconBuilder::new().with_id("amplefile-agent");
@@ -105,7 +110,12 @@ pub fn start(state: PathBuf, cx: &mut App) {
                 let _ = click.try_send(Command::Agent);
             }
         }));
-        let ids = (agent.id().clone(), window.id().clone(), quit.id().clone());
+        let ids = (
+            agent.id().clone(),
+            window.id().clone(),
+            quit.id().clone(),
+            updates.id().clone(),
+        );
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if event.id == ids.0 {
                 let _ = tx.try_send(Command::Agent);
@@ -113,6 +123,8 @@ pub fn start(state: PathBuf, cx: &mut App) {
                 let _ = tx.try_send(Command::Window);
             } else if event.id == ids.2 {
                 let _ = tx.try_send(Command::Quit);
+            } else if event.id == ids.3 {
+                let _ = tx.try_send(Command::Updates);
             }
         })));
         cx.set_global(StatusItem { handle });
@@ -127,6 +139,7 @@ pub fn start(state: PathBuf, cx: &mut App) {
                         cx.dispatch_action(&NewWindow);
                     }
                     Command::Quit => cx.dispatch_action(&Quit),
+                    Command::Updates => mac_updates::Updates::check_and_show(&state, cx),
                 })
                 .is_err()
             {

@@ -7,6 +7,7 @@ import { verifyReleaseSource } from "./release-source.mjs";
 import { assertPublishableMacState } from "./mac-publication-state.mjs";
 import { assertLocalReleaseVerification, assertVerifiedBuildOrder, withReleaseVerificationLock } from "./local-release-verification.mjs";
 import feedModule from "./mac-release-feed.cjs";
+import { minimum } from "./mac-native/config.mjs";
 import { createGitHubReleases, publishMacRelease, releaseManifestFeedFailures } from "./mac-release-publication.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -35,6 +36,7 @@ const requiredAssets = [
 ];
 
 if (process.platform !== "darwin") throw new Error(`${identity.productName} macOS releases must be published from a Mac host.`);
+if (arch !== "arm64" || process.arch !== "arm64") throw new Error("Native Mac releases require Apple silicon.");
 if (!version) throw new Error("package.json does not declare a release version.");
 if (process.env.AMPLEFILE_SOURCE_RELEASE_REPO && process.env.AMPLEFILE_SOURCE_RELEASE_REPO !== sourceRepo) {
   throw new Error(`Release evidence must come from the canonical source repository ${sourceRepo}.`);
@@ -57,7 +59,8 @@ await withReleaseVerificationLock(rootDir, "publication", async (lockToken) => {
 
   runNpmScript("desktop:verify:release:mac");
   const manifest = JSON.parse(readFileSync(join(builderDir, manifestName), "utf8"));
-  if (manifest.version !== version || manifest.platform !== "darwin" || manifest.arch !== arch || manifest.unsignedSmokeBuild !== false) {
+  if (manifest.version !== version || manifest.platform !== "darwin" || manifest.arch !== arch || manifest.unsignedSmokeBuild !== false
+      || manifest.runtime !== "rust" || manifest.minimumSystemVersion !== minimum.macOS) {
     throw new Error(`The ${identity.productName} macOS manifest is not a signed release for the current version and architecture.`);
   }
   const manifestFailures = releaseManifestFeedFailures(manifest, repository);
@@ -169,6 +172,7 @@ function commandOptions() {
       AMPLEFILE_DESKTOP_RELEASE_PLATFORM: "darwin",
       AMPLEFILE_DESKTOP_RELEASE_ARCH: arch,
       AMPLEFILE_MAC_RELEASE_BUILD: "1",
+      AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD: "0",
     },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

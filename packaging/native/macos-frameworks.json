@@ -1,0 +1,9 @@
+{
+  "version": "43.9.1",
+  "arch": "arm64",
+  "bundles": {
+    "Mantle": "4f2e72b1fefed3f75b985a4d7f9b1a5b22d437712852f9f22a25a00cdcdd63a8",
+    "ReactiveObjC": "140136041a8f67dd15e35503584d48464b2311033192231afc855d15e1f29b25",
+    "Squirrel": "a8d589057ab6afe6bdfe54d101c84c86cecbd46a35d1a79de2f7a007ff13f2ef"
+  }
+}

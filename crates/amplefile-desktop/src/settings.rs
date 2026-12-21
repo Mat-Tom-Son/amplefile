@@ -41,6 +41,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Disableable, Sizable};
 use serde_json::Value;
 actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
+#[cfg(target_os = "macos")]
+actions!(settings, [CheckForUpdates]);
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 pub enum Page {
     Search,
@@ -543,6 +545,7 @@ impl Settings {
                         open,
                         cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
                     )
+                    .reveal_in(&self.navigation.body)
                     .when(open, |disclosure| {
                         disclosure.body(self.setup_controls(pi, cx))
                     }),
@@ -566,6 +569,7 @@ impl Render for Settings {
         let ui = crate::appearance::ui();
         let SettingsPane {
             compact,
+            inline_about,
             content_width,
         } = SettingsPane::layout(w.viewport_size(), ui.metrics, Page::ALL.len());
         self.update_navigation_layout(w, cx);
@@ -574,7 +578,7 @@ impl Render for Settings {
             div()
         } else {
             match self.page {
-                Page::Models => self.model(f32::from(content_width), cx),
+                Page::Models => self.model(content_width, cx),
                 Page::Providers => self.providers(cx),
                 Page::ComputerControl => self.computer(cx),
                 Page::Appearance => self.appearance(content_width, cx),
@@ -584,7 +588,7 @@ impl Render for Settings {
                 #[cfg(target_os = "linux")]
                 Page::FileManager => crate::linux_integration::render(self, cx),
                 Page::RecentlyDeleted => self.recently_deleted(w, cx),
-                Page::About => self.about(cx),
+                Page::About => self.about(inline_about, cx),
                 Page::Shortcuts => self.shortcuts(cx),
             }
         };
@@ -724,6 +728,10 @@ fn open_in(
     if let Some(view) = crate::dialog::settings(w, cx) {
         view.update(cx, |s, cx| {
             s.folder = folder;
+            if page == Page::About && s.page == page {
+                // Check for Updates can arrive while reading Icon Credits.
+                s.navigation.body.set_offset(gpui::Point::default());
+            }
             s.select_page(page, w, cx);
             s.model_destination = model_scope;
             s.model_destination_focused = false;
@@ -798,6 +806,8 @@ fn open_in(
         .detach();
         #[cfg(target_os = "linux")]
         crate::installed_updates::InstalledUpdate::observe(cx);
+        #[cfg(target_os = "macos")]
+        crate::mac_updates::Updates::observe(cx);
         cx.observe_window_activation(w, |settings, w, cx| {
             if w.is_window_active() {
                 crate::appearance::refresh_saved(&settings.state, cx);

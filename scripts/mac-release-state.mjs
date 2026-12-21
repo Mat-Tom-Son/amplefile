@@ -7,6 +7,13 @@ export const MAC_RELEASE_STATE_SCHEMA = 1;
 export const MAC_RELEASE_STAGES = ["prepare", "package", "packaged-assets", "finalize", "manifest", "verify"];
 
 const inputPaths = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "crates",
+  "native/computer-control",
+  "packaging/native",
+  "resources/reader-models",
+  "vendor",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "package.json",

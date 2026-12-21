@@ -1,6 +1,8 @@
 //! Keep the released Electron app out of the profile while the Engine owns it.
+#[cfg(target_os = "linux")]
+use std::fs::File;
 use std::{
-    fs::{self, File},
+    fs,
     io::{self, Read, Write},
     os::unix::{
         fs::{MetadataExt, symlink},
@@ -22,6 +24,7 @@ const COOKIE: &str = "SingletonCookie";
 // The Electron executable shared by the released linux-0.4.1 RPM and
 // Electron 43.9.1 Linux x64. The GNU build ID also identifies an unlinked
 // executable that is still running during an RPM replacement.
+#[cfg(target_os = "linux")]
 const RELEASED_ELF_NOTE: &[u8] = b"\x04\0\0\0\x14\0\0\0\x03\0\0\0GNU\0\x80\x9b\xd1\x97\xff\x27\x40\xb8\x5b\x82\x8a\xf8\x0c\xf5\x71\xf7\xd7\x81\x16\xfc";
 
 fn inode(metadata: &fs::Metadata) -> (u64, u64) {
@@ -82,6 +85,7 @@ fn in_use() -> io::Error {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn released_executable(pid: u32) -> crate::HostResult<bool> {
     let path = format!("/proc/{pid}/exe");
     let file = match File::open(&path) {
@@ -106,7 +110,34 @@ fn released_executable(pid: u32) -> crate::HostResult<bool> {
     }
 }
 
-fn reclaim(state: &Path, hostname: &str) -> crate::HostResult<()> {
+#[cfg(target_os = "macos")]
+fn released_executable(pid: u32) -> crate::HostResult<bool> {
+    let pid = i32::try_from(pid).map_err(|_| in_use())?;
+    if pid <= 0 {
+        return Err(in_use().into());
+    }
+    // SAFETY: signal 0 tests for a live process. Never send a signal to
+    // the previous application or reclaim a lock on an ambiguous result.
+    let exists = unsafe { libc::kill(pid, 0) } == 0;
+    Ok(exists || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH))
+}
+
+#[cfg(target_os = "macos")]
+fn mac_hostname() -> io::Result<String> {
+    let mut name = [0u8; 256];
+    // SAFETY: the system receives the actual capacity of this stack buffer.
+    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let end = name
+        .iter()
+        .position(|b| *b == 0)
+        .filter(|n| *n > 0)
+        .ok_or_else(in_use)?;
+    String::from_utf8(name[..end].to_vec()).map_err(|_| in_use())
+}
+
+fn inspect(state: &Path, hostname: &str) -> crate::HostResult<[Option<Link>; 3]> {
     let lock = Link::read(state.join(LOCK))?;
     let socket = Link::read(state.join(SOCKET))?;
     let cookie = Link::read(state.join(COOKIE))?;
@@ -137,7 +168,18 @@ fn reclaim(state: &Path, hostname: &str) -> crate::HostResult<()> {
             return Err(in_use().into());
         }
     }
-    for link in [socket, cookie, lock].into_iter().flatten() {
+    Ok([socket, cookie, lock])
+}
+
+// Avoid waiting through an Engine start timeout when another copy is known
+// to own this profile. Only the Engine, under owner.lock, can reclaim it.
+#[cfg(target_os = "macos")]
+pub(super) fn check_mac_profile(state: &Path) -> crate::HostResult<()> {
+    inspect(state, &mac_hostname()?).map(|_| ())
+}
+
+fn reclaim(state: &Path, hostname: &str) -> crate::HostResult<()> {
+    for link in inspect(state, hostname)?.into_iter().flatten() {
         link.remove()?;
     }
     Ok(())
@@ -153,7 +195,10 @@ pub(super) struct ProfileLock {
 
 impl ProfileLock {
     pub(super) fn acquire(state: &Path) -> crate::HostResult<Self> {
+        #[cfg(target_os = "linux")]
         let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
+        #[cfg(target_os = "macos")]
+        let hostname = mac_hostname()?;
         let hostname = hostname.trim();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -171,6 +216,7 @@ impl ProfileLock {
         }
         let private = tempfile::Builder::new()
             .prefix("amplefile-singleton-")
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
             .tempdir_in("/tmp")?;
         let path = private.path().join(SOCKET);
         let listener = UnixListener::bind(&path)?;
@@ -232,7 +278,7 @@ impl Drop for ProfileLock {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[test]
 fn same_name_process_without_the_released_inode_is_stale() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
@@ -263,4 +309,55 @@ fn same_name_process_without_the_released_inode_is_stale() -> io::Result<()> {
     reclaimed?;
     assert!(Link::read(fixture.path().join(LOCK))?.is_none());
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_releases_exclude_another_writer_and_answer_a_forwarded_launch() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let guard = ProfileLock::acquire(root.path())?;
+        let result = check_mac_profile(root.path()).unwrap_err();
+        assert_eq!(result.kind(), io::ErrorKind::WouldBlock);
+        let mut stream = UnixStream::connect(root.path().join(SOCKET))?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        stream.write_all(b"START\0/tmp\0ignored\0")?;
+        stream.shutdown(std::net::Shutdown::Write)?;
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply)?;
+        assert_eq!(reply, b"ACK");
+        drop(guard);
+        check_mac_profile(root.path())?;
+        assert_eq!(fs::read_dir(root.path())?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn mac_lock_recovery_requires_a_dead_local_owner() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join(LOCK);
+        let hostname = mac_hostname()?;
+        for target in [
+            format!("{hostname}-{}", std::process::id()),
+            format!("{hostname}-0"),
+            format!("{hostname}-4294967295"),
+            "other-computer-12".to_owned(),
+            "malformed".to_owned(),
+        ] {
+            symlink(&target, &path)?;
+            assert!(reclaim(root.path(), &hostname).is_err());
+            assert_eq!(fs::read_link(&path)?, PathBuf::from(target));
+            fs::remove_file(&path)?;
+        }
+        let mut owner = std::process::Command::new("/usr/bin/true").spawn()?;
+        symlink(format!("{hostname}-{}", owner.id()), &path)?;
+        owner.wait()?;
+        check_mac_profile(root.path())?;
+        assert!(path.is_symlink(), "preflight must be read-only");
+        reclaim(root.path(), &hostname)?;
+        assert!(!path.is_symlink());
+        Ok(())
+    }
 }

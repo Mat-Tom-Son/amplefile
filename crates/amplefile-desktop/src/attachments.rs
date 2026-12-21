@@ -141,6 +141,7 @@ impl FileManager {
             let full = folder.root.join(path);
             self.browser.selected.remove(&full);
             self.chat.refs.items.retain(|v| folder.root.join(v) != full);
+            self.schedule_draft_write(cx);
         }
         self.refresh_item_info(cx);
         if self.chat.tab == crate::chat::PanelTab::History {

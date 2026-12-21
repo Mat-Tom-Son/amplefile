@@ -417,14 +417,17 @@ impl FileManager {
             if value.is_empty() && self.chat.refs.items.is_empty() {
                 self.chat.drafts.by_chat.remove(&key);
                 if self.chat.tab != PanelTab::Chat {
-                    self.chat.drafts.folder_ids.remove(&self.nav.path);
+                    self.chat
+                        .drafts
+                        .folder_ids
+                        .remove(&(key.0, self.nav.path.clone()));
                 }
             } else {
                 if self.chat.tab != PanelTab::Chat {
                     self.chat
                         .drafts
                         .folder_ids
-                        .insert(self.nav.path.clone(), self.chat.id.clone());
+                        .insert((key.0.clone(), self.nav.path.clone()), self.chat.id.clone());
                 }
                 self.chat.drafts.by_chat.insert(
                     key,
@@ -451,9 +454,7 @@ impl FileManager {
         let id = self
             .chat
             .drafts
-            .folder_ids
-            .get(&self.nav.path)
-            .cloned()
+            .folder_composer(folder, &self.nav.path)
             .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
         let key = (folder.id.clone(), id.clone());
         let draft = self
@@ -569,6 +570,12 @@ impl FileManager {
         self.chat.opening = true;
         let generation = self.chat.generation;
         let key = (folder_id.clone(), id.clone());
+        // A first send may have settled after the tab session was saved.
+        // The transcript now owns this id. Only a Chat draft belongs here.
+        if !self.agent && self.chat.drafts.forget_folder_composer(&key) {
+            self.chat.drafts.by_chat.remove(&key);
+            cx.emit(tabs::TabEvent::FolderDraftChanged);
+        }
         let value = self
             .chat
             .drafts
@@ -741,6 +748,12 @@ impl FileManager {
                 {
                     this.chat.drafts.by_chat.remove(&key);
                     let _ = crate::chat_drafts::write(&this.state, &key, None);
+                    if !this.agent
+                        && this.chat.generation != generation
+                        && this.chat.drafts.forget_folder_composer(&key)
+                    {
+                        cx.emit(tabs::TabEvent::FolderDraftChanged);
+                    }
                 }
                 if this.chat.generation != generation {
                     return;
@@ -748,8 +761,9 @@ impl FileManager {
                 this.chat.busy = false;
                 match result {
                     Ok((turn, choice)) => {
-                        if consume_draft && this.chat.tab != PanelTab::Chat {
-                            this.chat.drafts.folder_ids.remove(&this.nav.path);
+                        if !this.agent && this.chat.tab != PanelTab::Chat {
+                            this.chat.drafts.forget_folder_composer(&key);
+                            cx.emit(tabs::TabEvent::FolderDraftChanged);
                         }
                         this.enter_chat(window, cx);
                         self::clear_sent_references(&mut this.chat.refs.items, &references);

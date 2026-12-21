@@ -5,7 +5,13 @@
 // build, release, and publish scripts, the verifiers, and the website.
 
 function macReleaseRepository(identity) {
-  return repository(identity.sourceRepositoryOwner, identity.sourceRepositoryName);
+  const source = repository(identity.sourceRepositoryOwner, identity.sourceRepositoryName);
+  // The bridge has finished. A missing or obsolete stage must never send a
+  // build or its publisher back to the retired repository.
+  if (identity.macUpdateFeedStage !== "source-repository" || sameRepository(source, legacyMacBridge.repository)) {
+    throw new Error("The Mac update feed stage must name the current source repository.");
+  }
+  return source;
 }
 
 function repository(owner, repo) {

@@ -1,0 +1,72 @@
+# Rust on Apple silicon
+
+The Rust Mac build uses GPUI, a separate Engine, a native CLI, two isolated reader and index processes, and the Computer Control helper. No Electron runtime or local web server runs the window. The in-app Browser pane and its Worker tools are deferred. Chats have Archive and Restore. The native app ignores any earlier Snooze time. Agents can use external apps through [Computer Control](native-rust.md#build-the-apple-silicon-preview). The [product model](product-model.md) and [CLI contract](amplefile-agent-and-cli.md#rust-preview) describe the user and agent surfaces.
+
+## Choose a build
+
+| Build | App and command | Profile | Installed updates |
+| --- | --- | --- | --- |
+| [Development](native-rust.md#build-the-apple-silicon-preview) | `AmpleFile Rust Development.app` and `amplefile-native` | `AmpleFile Rust Development` | Off |
+| `npm run desktop:make:mac` | `AmpleFile Local Smoke.app` and `amplefile-local-smoke` | `AmpleFile Local Smoke` | Off |
+| `npm run desktop:rc:mac` | `AmpleFile.app` and `amplefile` | `AmpleFile` | Off |
+| `npm run desktop:make:mac:release` | `AmpleFile.app` and `amplefile` | `AmpleFile` | Public Mac feed |
+
+Each profile is under `~/Library/Application Support`. The signed app-only candidate and distribution use the production identity. Give the candidate an explicit disposable profile and ordinary test folders. Do not run the two production copies together. A production-identity binary in a build directory requires an explicit state directory. The [release runbook](macos-release.md) governs publication, recovery and real update evidence.
+
+The packaged Engine also holds the profile lock understood by the Electron release. An existing owner keeps its profile. A second copy cannot take over an active session, and the native desktop reports a conflict before restoring tabs. On a normal quit the Engine releases its links. Recovery checks the local host, listener and owner process before removing stale links.
+
+## Prepare the Mac
+
+Use an arm64 shell, macOS 14 or later, full Xcode 26 or later selected with its command-line tools, CMake, Python 3, Rust with Cargo and rustfmt, Node 24, npm 11.16.0 or later and Chrome for the reference UI tests. The Cargo lockfile specifies the dependency versions. See [native development](native-rust.md) for the tested compiler. Keep the source and installed dependencies unchanged while packaging. Use one Cargo process at a time.
+
+```sh
+npm ci
+npm run repo:check
+cargo fetch --locked --target aarch64-apple-darwin
+python3 scripts/fetch-reader-models.py
+npm run desktop:check:native:mac
+npm run desktop:make:mac
+npm run desktop:verify:installer:mac
+```
+
+The native check uses a short private temporary directory and runs formatting checks, all workspace targets, workspace tests and the Mac assembly tests. It mounts a disposable 256 MiB APFS disk image for cross-volume transfer and recovery tests, then detaches the volume before removing the scratch directory. Compilation uses the local Cargo cache offline. Reader weights and the Smart Search model have pinned digests. To reuse the released embedding file, set `AMPLEFILE_INDEX_MODEL_SOURCE` to its full path before packaging. See [Mac build lanes](macos-build.md) for the separate reference tests and the five-stage release check.
+
+## What goes in the bundle
+
+`packaging/native/identity.rs` selects the profile, version, bundle identifier and command at compile time. Mac packages read the version from `package.json` and the product identifiers from `src/shared/product-identity.json`. A package build rejects the wrong platform, CPU or build profile. A signed build requires a Developer ID Application identity for the configured team. The development app continues to read the Cargo workspace version.
+
+The main executable lives in `Contents/MacOS` beside `amplefile-engine`, `amplefile-cli`, `amplefile-document-reader` and `amplefile-index-worker`. The command in `Contents/bin` is a relative link to `../MacOS/amplefile-cli`. Keeping it out of the main executable directory avoids a collision between `AmpleFile` and `amplefile` on case-insensitive volumes. Settings recognizes an existing login-shell entry that resolves to this app and can install a per-user link explicitly. The DMG leaves Terminal configuration alone.
+
+The packager signs the Engine before building the Computer helper. The helper pins the Engine’s CodeDirectory hash. The app carries `Contents/Helpers/AmpleFile Computer.app` and a digest of its signed program. The Engine verifies the helper’s identifier, binary digest, protocol and signature before copying or reusing it in a private profile directory. Production requires the configured Apple team and a Developer ID Application signature. The package check exercises both paths with temporary data. It never opens a helper window or requests Accessibility or Screen Recording.
+
+Smart Search uses the bundled embedding model on two CPU threads. The Engine disables GPU enumeration for this helper to avoid compiling unused Metal shaders on a cold start. An idle timer releases the model after 60 seconds of inactivity. Only another active embedding request can make a query skip the busy helper.
+
+Only the native Squirrel.Mac, ReactiveObjC and Mantle frameworks are taken from the pinned arm64 Electron distribution. `packaging/native/macos-frameworks.json` pins the version and the inventory of each framework, including ShipIt, resources, executable bits and symbolic links. When changing that dependency, review the new archive, framework contents and licenses before updating the inventory. The packager verifies the original and staged copies, signs nested code first and signs the outer bundle last. The release lane requires a secure timestamp, hardened runtime and notarization. The archive helper uses only the prepackaged app, DMG layout and release metadata policy.
+
+## Appearance and accessibility
+
+The [window commands](product-model.md#windows) distinguish closing a tab from closing its window. In the View menu, Zoom In and Zoom Out scale file-window content. Use Actual Size (⌘0) to reset it. Window → Zoom changes the size of the window itself.
+
+To check window restoration, start a Worker turn in the only window and choose File → Close Window. Let the Worker finish, then choose File → New Window and verify the reply. Quit and relaunch. Exactly one window should reopen with the same tabs. Opening a folder from Finder while all windows are closed should also reuse the last window’s slot.
+
+The window reads the Mac’s accent color, Increase Contrast, Reduce Motion and Reduce Transparency settings from AppKit before drawing. It listens for display and color changes while open. In Settings → Appearance, Higher Contrast, Reduce Motion and Opaque Surfaces can also be selected for AmpleFile alone. These choices leave the Mac’s settings unchanged.
+
+## Update and restart
+
+Only a distribution build reads the signed `Contents/Resources/app-update.yml`. The app reads the public latest release manifest after startup and checks every four hours while idle. A failed automatic check gets one quiet retry after a minute. **Check for Updates…** refreshes an existing offer. A check leaves an active download or prepared update alone. An available update has a higher stable version, the configured repository, the correct runtime, platform and architecture, a supported macOS minimum and a single expected ZIP. An older Electron manifest can confirm that the app is current. It cannot authorize a native replacement.
+
+**Download Update** fetches the ZIP from its exact version tag into a private directory under `~/Library/Caches/amplefile-desktop-updater`. The app checks the length and SHA-256, paths, links, property list, version and channel. The update remains inactive until the person chooses **Restart to Update** and confirms. Cancel leaves the current app running. Quitting before confirmation discards the download. A later check cleans interrupted downloads, skipping active copies and other cache files.
+
+One restart prompt across all windows identifies active Worker Chats, the AmpleFile Agent and running Automations. Confirming checks the active Chats, live turn ids and Automation run ids again. A new turn in the same Chat also brings the prompt back with an updated warning. After confirmation the app checks the ZIP’s identity, size, permissions and timestamps and requires a strictly newer numeric version again. Only then does it create a single-use local request for Squirrel.Mac. The pinned framework’s optional `ElectronSquirrelPreventDowngrades` check misclassifies numeric versions as invalid, so the Rust checks enforce the upgrade policy. Squirrel checks the replacement against the running app’s signing requirement.
+
+After the installer prepares the update, it will install on quit. AmpleFile checks running work again before restarting. If new work has begun, Cancel in the revised prompt keeps the app open. Closing the original window during preparation or waiting five minutes for the installer leaves AmpleFile open. If the installer finishes late, **Restart to Update** asks for a fresh confirmation.
+
+When restarting, the desktop saves the window state, closes admission to new Engine launches and waits up to 30 seconds for the Engine to finish and release the profile before requesting relaunch. If it cannot verify shutdown or start the relaunch, a native alert explains how to reopen AmpleFile and check Settings → About. The old Electron updater reads `latest-mac.yml` and compares the minimum as Darwin 23.0.0. The native manifest and bundle use macOS 14.0.
+
+## Evidence before a release
+
+The structural build checks the CLI and Engine identity, Computer helper, model, attribution, signatures, architecture, lower OS bound and Finder folder declarations. It inspects every program’s library dependencies and search paths to catch links to the build machine. The packaged Engine parses its real ZIP with the same preflight used by the updater. The verifier compares the complete extracted ZIP and mounted DMG application against the verified bundle. The finalizer also checks the mounted DMG before signing or submitting it to Apple. A resumed build requires the same signing identity, team and secure timestamp policy. It also checks the manifest, installer metadata, sizes and digests. Keep the resulting smoke app separate from any signed builds.
+
+After the structural build, `npm run desktop:verify:installer:mac` tests the packaged frameworks and Mac bridge with independent, disposable, windowless fixture apps. It checks that a different ad hoc signature is rejected and that an identically signed copy can replace itself and relaunch. The latter requires identical content and is separate from the Rust version checks. The test removes its temporary helper registration, cache and fixture apps.
+
+A structural build cannot establish Developer ID, notarization, Gatekeeper or a real upgrade. For interactive testing, follow [the signed candidate procedure](macos-build.md#interactive-packaged-smoke). Verify Finder Open With, first launch, a real Worker, closing and reopening windows, Computer Control, Settings and the CLI with an explicit disposable profile. For publication, run the guarded checks on the exact release commit. Record [an installed lower-version update](macos-release.md#updater-evidence) and a subsequent native-to-native update whenever testing the respective transition.

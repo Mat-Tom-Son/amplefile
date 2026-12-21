@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_core::EntryKind;
 use std::{
     collections::VecDeque,
     sync::{
@@ -13,9 +14,25 @@ const CONCURRENT_SIZE_WALKS: usize = 2;
 static CALCULATING: Measurement = Measurement::Calculating;
 static SIZE_WALKS: AtomicUsize = AtomicUsize::new(0);
 
+#[derive(Clone, Debug, PartialEq)]
+struct InfoTarget {
+    path: PathBuf,
+    connected_folder: Option<String>,
+    hidden: bool,
+    entry: Option<EntryDetails>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct EntryDetails {
+    kind: EntryKind,
+    size: Option<u64>,
+    modified: Option<std::time::SystemTime>,
+}
+
 #[derive(Default)]
 pub struct SelectedInfo {
     generation: u64,
+    target: Option<InfoTarget>,
     related_ticket: u64,
     pub related: Vec<PathBuf>,
     pub kind: Option<String>,
@@ -353,9 +370,6 @@ impl FileManager {
             );
         }
         self.invalidate_composer_hint(cx);
-        self.inspector.item_info.rows.clear();
-        self.inspector.item_info.count = None;
-        self.inspector.item_info.kind = None;
         let search_path = self
             .search
             .inspected_path()
@@ -387,6 +401,7 @@ impl FileManager {
             self.inspector.item_info.sizes.push_back(entry);
         }
         let Some(path) = path else {
+            self.inspector.item_info.show_target(None);
             return;
         };
         let folder = if inspecting_result {
@@ -401,6 +416,20 @@ impl FileManager {
         };
         let standard = self.sidebar.standard.clone();
         let hidden = self.browser.hidden;
+        self.inspector.item_info.show_target(Some(InfoTarget {
+            path: path.clone(),
+            connected_folder: folder.as_ref().map(|f| f.id.clone()),
+            hidden,
+            entry: self
+                .browser
+                .single_selected_entry()
+                .filter(|entry| entry.path == path)
+                .map(|entry| EntryDetails {
+                    kind: entry.kind,
+                    size: entry.size_bytes,
+                    modified: entry.modified,
+                }),
+        }));
         let generation = self.inspector.item_info.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -535,6 +564,18 @@ impl FileManager {
 }
 
 impl SelectedInfo {
+    // Activating a tab and reconciling its listing can both request the same
+    // details. Keep them on screen until the current generation replaces them.
+    // A different selection or listing revision must never reuse those rows.
+    fn show_target(&mut self, target: Option<InfoTarget>) {
+        if target.is_none() || target != self.target {
+            self.rows.clear();
+            self.count = None;
+            self.kind = None;
+        }
+        self.target = target;
+    }
+
     pub(super) fn measurement(&self, path: &Path) -> Option<&Measurement> {
         if self.requested_size.as_deref() == Some(path) {
             return Some(&CALCULATING);
@@ -560,6 +601,67 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn info_stays_visible_only_while_refreshing_the_same_item() {
+        let entry = InfoTarget {
+            path: "North Gate/Program.txt".into(),
+            connected_folder: Some("festival".into()),
+            hidden: false,
+            entry: Some(EntryDetails {
+                kind: EntryKind::File,
+                size: Some(128),
+                modified: None,
+            }),
+        };
+        for next in [
+            None,
+            Some(InfoTarget {
+                path: "North Gate/Map.txt".into(),
+                ..entry.clone()
+            }),
+            Some(InfoTarget {
+                connected_folder: None,
+                ..entry.clone()
+            }),
+            Some(InfoTarget {
+                hidden: true,
+                ..entry.clone()
+            }),
+            Some(InfoTarget {
+                entry: Some(EntryDetails {
+                    kind: EntryKind::File,
+                    size: Some(256),
+                    modified: None,
+                }),
+                ..entry.clone()
+            }),
+            Some(InfoTarget {
+                entry: Some(EntryDetails {
+                    kind: EntryKind::Folder,
+                    size: None,
+                    modified: None,
+                }),
+                ..entry.clone()
+            }),
+        ] {
+            let mut details = SelectedInfo::default();
+            details.show_target(Some(entry.clone()));
+            details.rows.push(("Where", "North Gate".into()));
+            details.kind = Some("Plain text".into());
+            details.count = Some(1);
+            for _ in 0..2 {
+                details.show_target(Some(entry.clone()));
+                assert_eq!(details.rows.len(), 1);
+                assert_eq!(details.kind.as_deref(), Some("Plain text"));
+                assert_eq!(details.count, Some(1));
+            }
+            details.show_target(next);
+            assert!(details.rows.is_empty());
+            assert!(details.kind.is_none() && details.count.is_none());
+        }
+    }
+
     #[test]
     fn where_uses_the_deepest_standard_place_for_nested_files() {
         let temp = tempfile::tempdir().unwrap();

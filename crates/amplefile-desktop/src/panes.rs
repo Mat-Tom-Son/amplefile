@@ -125,26 +125,6 @@ fn sidebar_width(window: f32, preferred: f32, inspector: bool) -> f32 {
     preferred.min(room).max(Pane::Sidebar.limits().0)
 }
 
-#[cfg(test)]
-mod layout_tests {
-    use super::*;
-    #[test]
-    fn narrowing_a_window_keeps_room_for_the_file_toolbar() {
-        for width in [740., 780., 810., 880., 920., 1200., 1600.] {
-            for saved in [168., 228., 320., 360.] {
-                let sidebar = sidebar_width(width, saved, true);
-                let panel = 600_f32.min(width - sidebar - 360.).max(270.);
-                assert!((168.0..=saved).contains(&sidebar));
-                assert!(width - sidebar - panel >= (width - 438.).min(360.));
-                assert_eq!(sidebar_width(width, saved, false), saved);
-                if width >= 990. {
-                    assert_eq!(sidebar, saved);
-                }
-            }
-        }
-    }
-}
-
 impl FileManager {
     pub(super) fn side_width(&self, window: &Window) -> f32 {
         sidebar_width(
@@ -386,6 +366,26 @@ impl FileManager {
                 self.save_pane_width(drag.pane, width, cx);
             }
             cx.notify();
+        }
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn narrowing_a_window_keeps_room_for_the_file_toolbar() {
+        for width in [740., 780., 810., 880., 920., 1200., 1600.] {
+            for saved in [168., 228., 320., 360.] {
+                let sidebar = sidebar_width(width, saved, true);
+                let panel = 600_f32.min(width - sidebar - 360.).max(270.);
+                assert!((168.0..=saved).contains(&sidebar));
+                assert!(width - sidebar - panel >= (width - 438.).min(360.));
+                assert_eq!(sidebar_width(width, saved, false), saved);
+                if width >= 990. {
+                    assert_eq!(sidebar, saved);
+                }
+            }
         }
     }
 }

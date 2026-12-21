@@ -8,6 +8,7 @@ use std::rc::Rc;
 /// .settings-window, .settings-tabs, .settings-content and .settings-page-title.
 pub struct SettingsPane {
     pub compact: bool,
+    pub inline_about: bool,
     pub content_width: Pixels,
 }
 
@@ -24,6 +25,16 @@ impl SettingsPane {
             + Self::tab_height(metrics) * pages as f32
             + SPACE_1 * pages.saturating_sub(1) as f32;
         let compact = width < SETTINGS_NARROW_WIDTH || height < rail;
+        // The horizontal page rail costs a second header. Keep About's
+        // update action and its status together above the fold.
+        let body = height - SETTINGS_HEADER_HEIGHT * if compact { 2. } else { 1. };
+        let stacked_about = ABOUT_ICON_SIZE
+            + metrics.line(Text::Display)
+            + metrics.line(Text::Compact) * 3.
+            + metrics.line(Text::Settings)
+            + metrics.settings_detail_row()
+            + SPACE_16 * 3.
+            + SPACE_28;
         let content_width = width
             - SPACE_24 * 2.
             - SPACE_10
@@ -34,6 +45,7 @@ impl SettingsPane {
             };
         Self {
             compact,
+            inline_about: body < stacked_about,
             content_width,
         }
     }
@@ -632,18 +644,24 @@ pub struct ModelColumns {
 }
 
 impl ModelColumns {
-    pub fn for_width(width: f32) -> Self {
-        let compact = width < 430.;
-        let label = (width * if compact { 0.34 } else { 0.29 }).round();
-        let picker = (if compact {
-            width - label - 48.
+    fn reset_width(metrics: Metrics) -> Pixels {
+        // Allow six em for “Use Default” plus the compact button's padding.
+        metrics.font(Text::Compact) * 6. + (SPACE_10 + BORDER) * 2.
+    }
+
+    pub fn for_width(width: Pixels, metrics: Metrics) -> Self {
+        let available = width - (BORDER + SPACE_14) * 2. - SPACE_16;
+        let reset = Self::reset_width(metrics) + SPACE_8;
+        let compact = available - width * 0.29 < SETTINGS_MODEL_PICKER_MIN_WIDTH + reset;
+        let label = width * if compact { 0.34 } else { 0.29 };
+        let picker = if compact {
+            available - label
         } else {
-            width * 0.505
-        })
-        .max(60.);
+            (width * 0.505).min(available - label - reset)
+        };
         Self {
-            label: gpui::px(label),
-            picker: gpui::px(picker),
+            label,
+            picker: picker.max(Pixels::ZERO),
             compact,
         }
     }
@@ -786,6 +804,31 @@ mod tests {
     use gpui::{px, size};
 
     #[test]
+    fn model_reset_stays_within_the_card_at_every_supported_width() {
+        for scale in [
+            TextScale::Compact,
+            TextScale::Standard,
+            TextScale::Comfortable,
+            TextScale::Large,
+        ] {
+            let metrics = Metrics {
+                text_scale: scale,
+                density: Density::Spacious,
+            };
+            for width in 446..=822 {
+                let width = px(width as f32);
+                let columns = ModelColumns::for_width(width, metrics);
+                let mut used = (BORDER + SPACE_14) * 2. + SPACE_16 + columns.label + columns.picker;
+                if !columns.compact {
+                    used += SPACE_8 + ModelColumns::reset_width(metrics);
+                }
+                assert!(used <= width + px(0.01));
+                assert!(columns.picker >= SETTINGS_MODEL_PICKER_MIN_WIDTH);
+            }
+        }
+    }
+
+    #[test]
     fn settings_keep_all_pages_reachable_and_drop_secondary_preview_details_first() {
         let large = Metrics {
             text_scale: TextScale::Large,
@@ -796,6 +839,8 @@ mod tests {
             let narrow = SettingsPane::layout(size(px(740.), px(720.)), large, pages);
             let wide = SettingsPane::layout(size(px(1024.), px(720.)), large, pages);
             assert!(short.compact && narrow.compact && !wide.compact);
+            assert!(short.inline_about);
+            assert!(!narrow.inline_about && !wide.inline_about);
             assert_eq!(
                 short.content_width,
                 wide.content_width + SETTINGS_RAIL_WIDTH

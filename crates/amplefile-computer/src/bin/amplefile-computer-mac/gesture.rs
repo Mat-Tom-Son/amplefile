@@ -92,8 +92,8 @@ impl<S: Output> Gesture<S> {
     fn release(&mut self) {
         if let Some(up) = self.held.pop() {
             // Allocate releases before pressing, but stamp them when sent.
-            // SAFETY: Both events are retained here and timestamps use the Quartz time base.
             if let Ok(now) = CGEvent::new(self.source.clone()) {
+                // SAFETY: Both events are retained here and timestamps use the Quartz time base.
                 unsafe { CGEventSetTimestamp(up.event.as_ptr(), CGEventGetTimestamp(now.as_ptr())) }
             }
             self.output.post(&up.event, up.keyboard);
@@ -406,10 +406,15 @@ mod tests {
         let (result, events) = record(usize::MAX, |g| g.text(&text));
         result.unwrap();
         let mut actual = String::new();
-        for pair in events.chunks_exact(2) {
-            assert_eq!(pair[0].kind, Kind::KeyDown as u32);
-            assert_eq!(pair[1].kind, Kind::KeyUp as u32);
-            actual.push_str(&String::from_utf16(&pair[0].units).unwrap());
+        let (pairs, trailing) = events.as_chunks::<2>();
+        assert!(
+            trailing.is_empty(),
+            "every key down needs a matching key up"
+        );
+        for [down, up] in pairs {
+            assert_eq!(down.kind, Kind::KeyDown as u32);
+            assert_eq!(up.kind, Kind::KeyUp as u32);
+            actual.push_str(&String::from_utf16(&down.units).unwrap());
         }
         assert_eq!(actual, text);
     }

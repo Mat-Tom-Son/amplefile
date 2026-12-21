@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: December 6, 2026
+Last updated December 21, 2026
 
 AmpleFile is a local-first desktop application. It does not use an AmpleFile account or a hosted AmpleFile service. The application does not include first-party analytics, advertising, or usage telemetry.
 
@@ -23,6 +23,18 @@ session grants the required access. A Worker can share what its tools return
 with its model provider as part of the turn. The Rust preview has no in-app
 Browser pane. The Electron browser and secure-storage details below describe
 the release. [Native Computer Control](docs/native-rust.md#computer-control-on-linux)
+
+## Rust on Mac
+
+The [native Mac app](docs/native-macos.md) stores machine-local data under its
+own application support profile. The CLI talks to the Engine over a local Unix
+socket. Image Provider keys use the Mac Keychain. The Electron browser and
+secure storage details below apply to the Electron app.
+
+PDF previews run in an isolated local process. For large files on a compatible
+volume the renderer makes a copy-on-write snapshot in a private temporary
+directory and unlinks it before decoding. Otherwise it reads a bounded copy
+into memory. This lets the original change or close while a page is visible.
 
 ## What stays on this computer
 
@@ -93,7 +105,8 @@ See [Worker tools](docs/worker-tools.md).
 ## Computer Control and the built-in browser
 
 The [Rust Mac preview](docs/native-rust.md#build-the-apple-silicon-preview)
-uses **AmpleFile Rust Development Computer**. Its default observation reads
+uses **AmpleFile Rust Development Computer**. The native distribution
+uses **AmpleFile Computer**. Its default observation reads
 accessible controls without a screenshot. A visual observation requests one
 window image, optionally with on-device text recognition. These results can
 reach the selected model and its local session. The helper captures no audio
@@ -179,7 +192,13 @@ AmpleFile does not proxy these requests through an AmpleFile account service. Th
 
 Installed Mac builds check the public `Mat-Tom-Son/amplefile` feed, the source repository's GitHub Releases, shortly after startup, every four hours while running, and when the platform update command is selected. Versions through 0.1.4 check the public `Mat-Tom-Son/amplefile-mac-releases` repository instead. A check sends a normal network request to GitHub, which can receive standard request metadata such as an IP address and user agent.
 
-Update checks do not download an installer. When an update is available, the user chooses **Download update**; AmpleFile downloads it, performs its update-specific shutdown, and asks the updater to relaunch the app. If an already-downloaded update becomes ready outside that immediate action, AmpleFile can offer **Restart now** or **Later**; a ready update deferred with Later installs on explicit application quit. The ad hoc Mac structural package retains updater metadata for verification but is named `AmpleFile Local Smoke`, has a separate bundle identity and application-data directory, and never starts the updater or contacts the production feed.
+Checks only request metadata. In the [native Mac build](docs/native-macos.md#update-and-restart), choosing **Download Update** stores a ZIP under the app's private updater cache. The app checks it locally. Choosing **Restart to Update** and confirming allows the bundled installer to verify the signed app, replace it and relaunch. Quitting before confirmation discards the pending ZIP. The application checks for unfinished downloads left by an interruption. It leaves other updater files and active downloads alone. The ad hoc Local Smoke build and signed app-only candidate omit update enrollment.
+
+The Electron version can restart after a confirmed download or install an already prepared update on explicit quit. Both versions use the release feed in the installed app. A check sends no filenames, folder contents, conversations or credentials.
+
+### Native command line
+
+The [Rust CLI](docs/amplefile-agent-and-cli.md#rust-preview) reads the local registry and uses the Engine's local socket for acts. Adding it to Terminal creates a per-user link when needed. Settings recognizes an existing system entry for this copy without changing it.
 
 ### Harness configuration
 
@@ -238,7 +257,9 @@ continuations for each owner, and selected request results. The request graph
 and original assignments remain machine-local. Only deliberately released
 child reports enter a Connected Folder Chat. See the contract for stop, expiry and restart behavior.
 
-The AmpleFile Agent popover keeps per-chat text and attachment drafts in renderer memory while switching saved conversations.
+The native app saves unsent text and attachment references on this computer. The private tab sessions in `native-window` hold drafts from the folder message box, including while the last window is closed. Each draft belongs to one tab, Connected Folder identity and folder path. The app drops these drafts when the message is sent, the composition is cleared or the tab or window is discarded. Worker and AmpleFile Agent Chats keep separate files in `native-window/chat-drafts`. Restoring a draft never contacts an AI provider to send the message.
+
+The Electron reference popover keeps per-Chat drafts in renderer memory while switching saved conversations.
 
 ### Saved-file comparisons and edit excerpts
 

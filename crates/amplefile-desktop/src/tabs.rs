@@ -1,5 +1,6 @@
 //! Folder tab lifecycle and activation. The strip and session each own their presentation and records.
 mod chat_menu;
+mod folder_drafts;
 mod labels;
 mod session;
 mod strip;
@@ -54,6 +55,7 @@ const TAB_LIMIT: usize = 64;
 
 pub enum TabEvent {
     Navigated,
+    FolderDraftChanged,
     MeasuredSizeChanged,
     HiddenFiles(bool),
     ChatsFilter(crate::sidebar_chats::Filter),
@@ -144,7 +146,7 @@ impl FileTabs {
         let saved = session
             .as_ref()
             .and_then(|p| {
-                crate::preferences::read::<SavedTabs>(p)
+                crate::preferences::read_session::<SavedTabs>(p)
                     .map_err(|e| eprintln!("Could not restore folder tabs: {e}"))
                     .ok()
                     .flatten()
@@ -164,7 +166,11 @@ impl FileTabs {
         let active = saved.active.min(tabs.len() - 1);
         if explicit && (tabs[active].saved.special().is_some() || tabs[active].saved.path() != path)
         {
-            tabs[active] = Tab::from(SavedTab::at(&path));
+            // Finder can reopen a closed window at a different location.
+            // Keep the tab's other folder drafts bound to their original paths.
+            let mut target = SavedTab::at(&path);
+            target.folder_drafts = std::mem::take(&mut tabs[active].saved.folder_drafts);
+            tabs[active] = Tab::from(target);
         }
         let hidden = preferences::read(&hidden_files_path(&state))
             .ok()
@@ -276,10 +282,12 @@ impl FileTabs {
         self.active = index;
         let tab = &mut self.tabs[index];
         if tab.view.is_none() {
+            let folder_drafts = std::mem::take(&mut tab.saved.folder_drafts);
             let saved = &tab.saved;
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.chat.drafts.restore_folders(folder_drafts);
                 manager.nav.active_connected_folder = self.active_connected_folder.clone();
                 manager.browser.hidden = self.hidden;
                 manager.nav.tab_strip = Some(self.strip.clone());
@@ -319,6 +327,7 @@ impl FileTabs {
                         this.tabs_changed(cx);
                         cx.notify()
                     }
+                    TabEvent::FolderDraftChanged => this.save_session(cx),
                     TabEvent::MeasuredSizeChanged => {
                         view.update(cx, |manager, cx| manager.load(window, cx));
                     }
@@ -399,8 +408,6 @@ impl FileTabs {
                     m.nav.back.retain(&keep);
                     m.nav.forward.retain(&keep);
                     m.replace_folders(remaining.to_vec(), cx);
-                    m.chat.drafts.last_chat.remove(&removed.id);
-                    m.chat.drafts.by_chat.retain(|(id, _), _| id != &removed.id);
                     m.read_sidebar_chats(true, cx);
                     if m.nav.special.is_none() && belongs(&m.nav.path) {
                         m.nav.restoring = None;
@@ -408,10 +415,20 @@ impl FileTabs {
                     } else if m.nav.loading {
                         m.load(window, cx);
                     }
+                    // A navigation above may stash the previous composer.
+                    m.chat.drafts.last_chat.remove(&removed.id);
+                    m.chat.drafts.by_chat.retain(|(id, _), _| id != &removed.id);
+                    m.chat
+                        .drafts
+                        .folder_ids
+                        .retain(|(id, _), _| id != &removed.id);
                     cx.notify();
                 });
             } else {
                 let saved = &mut tab.saved;
+                saved
+                    .folder_drafts
+                    .retain(|draft| !draft.belongs_to(&removed.id));
                 saved.back.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 saved.forward.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 if saved.special().is_none() && belongs(&saved.path()) {
@@ -679,7 +696,7 @@ impl FileTabs {
 }
 
 impl Render for FileTabs {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div()
             .size_full()
             .flex()
@@ -698,6 +715,14 @@ impl Render for FileTabs {
                     this.close(this.active, w, cx);
                 }
             }))
+            .on_action(
+                cx.listener(|this, _: &window_commands::CloseWindow, w, cx| {
+                    if !this.dialogs.read(cx).is_active() {
+                        this.save(cx);
+                        w.remove_window();
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &NextTab, w, cx| {
                 if !this.dialogs.read(cx).is_active() {
                     this.activate((this.active + 1) % this.tabs.len(), w, cx);
@@ -715,29 +740,34 @@ impl Render for FileTabs {
                     cx.notify();
                 }
             }));
+        body = crate::window_commands::window_actions(body);
+        #[cfg(target_os = "macos")]
+        {
+            body = crate::mac_menu::window_actions(body);
+        }
         #[cfg(target_os = "linux")]
         {
-            body = crate::application_menu::window_actions(body);
             if let Some(view) = self.front_view() {
                 let menus = crate::application_menu::bar(&view, self.show_bar, cx);
                 body = body.child(crate::window_titlebar::titlebar(
-                    window,
+                    _window,
                     cx,
                     menus.into_any_element(),
                 ));
             }
         }
         let body = body.child(div().flex_1().min_h_0().children(self.front_view()));
-        let mut root = div()
+        let root = div()
             .relative()
             .size_full()
             .child(body)
             .children(self.tab_menu.render())
             .child(self.dialogs.clone());
         #[cfg(target_os = "linux")]
-        if let Some(handles) = crate::window_titlebar::resize_handles(window) {
-            root = root.children(handles);
-        }
+        let root = match crate::window_titlebar::resize_handles(_window) {
+            Some(handles) => root.children(handles),
+            None => root,
+        };
         crate::accessibility::file_window(root)
     }
 }

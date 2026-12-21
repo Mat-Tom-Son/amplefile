@@ -4,6 +4,8 @@ This runbook publishes the Apple-silicon AmpleFile desktop release to GitHub Rel
 
 ## One-time workstation setup
 
+Prepare the [native Mac toolchain and model cache](native-macos.md#prepare-the-mac) first. Mac packages require Apple silicon and macOS 14.0 or later. Keep `package.json` and both root entries in `package-lock.json` at the same stable version. Use a higher version that has no existing tag.
+
 1. Install the `Developer ID Application: James Thompson (464JD5K8DC)` certificate and private key in the login Keychain.
 2. Store notarization credentials with `xcrun notarytool store-credentials`. The release workstation's profile is `kai-workspace-notary`; a profile name is only a local label.
 3. Create ignored `.env.macos.local` using the non-secret variable template in [macOS build and release lane](macos-build.md).
@@ -13,16 +15,10 @@ Do not export or commit the certificate, private key, app-specific password, or 
 
 ## Update feed
 
-An installed copy checks one GitHub repository for updates: the one named in
-its own `Contents/Resources/app-update.yml`. Electron Builder writes that file
-when it packages the app, from the single `publish` entry in
-`electron-builder.desktop.cjs`. Nothing overrides it at run time:
-`desktop/src/updater.ts` never sets a feed. The build uploads nothing
-(`--publish never`); `scripts/publish-mac-release.mjs` uploads the finished
-artifacts with `gh`. So the feed a version checks is fixed when it is built,
-and where a release is published is a separate decision.
+A distribution checks the repository named in its signed `Contents/Resources/app-update.yml`. The Rust packager writes this file in the JSON subset of YAML. Electron versions use the same configuration keys. Local Smoke and the app-only candidate omit that file and cannot contact the production update feed. The archiver always runs with `--publish never`. Only the guarded publisher uploads artifacts.
 
-`scripts/mac-release-feed.cjs` makes both decisions the same, for the
+`scripts/mac-release-feed.cjs` requires `macUpdateFeedStage` to be
+`source-repository` and rejects the retired bridge repository. It makes both decisions the same, for the
 builder configuration, every release script, and the website: the source
 repository, from `src/shared/product-identity.json`. The release manifest
 records the feed its packaged app checks (`feed`); strict verification and the
@@ -30,7 +26,9 @@ publisher refuse a manifest or `app-update.yml` that names another.
 
 ### How an installed copy reads a feed
 
-The updater runs with prereleases off. On each check it asks github.com,
+Rust reads `AmpleFile-mac-release-manifest.json` from the latest public release. The [native updater](native-macos.md#update-and-restart) validates the repository, architecture, runtime, version, minimum macOS and exact archive. After download, the person explicitly confirms a restart. Squirrel.Mac checks the signed replacement. Keep the native manifest and the Electron metadata together on every public release.
+
+The Electron updater runs with prereleases off. On each check it asks github.com,
 anonymously, for the repository's `releases.atom`, then for
 `releases/latest`, and downloads `latest-mac.yml` from the release GitHub
 marks latest. It offers that version when it is higher than its own.
@@ -45,9 +43,7 @@ marks latest. It offers that version when it is higher than its own.
   repository, every other release there has to be a prerelease, never the
   latest release: see [Release ownership](#release-ownership).
 
-`npm run desktop:verify:feed:mac` reads the feed the same way and prints the
-version an installed copy would be offered; `-- --version <version>` fails
-unless that version is offered.
+`npm run desktop:verify:feed:mac` checks the Electron metadata and the native latest-manifest endpoint independently. They must name the same release and ZIP. The command accepts legacy Electron manifests that predate the runtime field and reports the archive size and digest. Add `-- --version <version>` to require a specific version.
 
 ### What the publisher checks about the feed
 
@@ -72,13 +68,11 @@ installed copies would not be offered.
 
 Use `npm run desktop:rc:mac` for ordinary packaged interaction testing. It
 Developer ID-signs and notarizes only the app under `out/mac-rc`, avoiding DMG
-and ZIP compression, the second Apple notarization wait, and publication. It is
-not updater evidence because unpacked Electron Builder output does not contain
-the release updater metadata.
+and ZIP compression, the second Apple notarization wait, and publication. It deliberately omits the updater configuration. Check the full distribution to verify update enrollment.
 
 The full distribution lane records these timed stages under ignored `out/`:
 
-1. desktop preparation;
+1. Smart Search model and DMG artwork preparation;
 2. app packaging, Developer ID signing, app notarization, DMG/ZIP creation;
 3. packaged-asset verification;
 4. DMG signing, notarization, stapling, and updater-metadata refresh;
@@ -136,10 +130,11 @@ Apple submission.
    - `npm ci`;
    - `npm run check`;
    - the complete unsharded `npm test`;
-   - `npm run desktop:prepare`.
+   - `npm run desktop:prepare` for the Electron reference
+   - `npm run desktop:check:native:mac` for the Rust workspace and Mac assembler.
 
    Success writes ignored `out/release-checks/local-verification.json` with the
-   exact SHA, tree, build-input fingerprint, Node/npm versions, dependency
+   exact SHA, tree, build-input fingerprint, Node, npm, Cargo, Rust, CMake, Xcode, SDK, dependency
    lockfile hashes, and every successful stage. The install stages explicitly
    use `--ignore-scripts=false --dry-run=false --include=dev` with `/bin/sh`;
    test-filter environment flags are cleared so the full suite runs. Starting
@@ -239,6 +234,8 @@ publisher invocation has the same checks.
 
 ## Updater evidence
 
+Test the Electron-to-Rust transition from a lower signed installation. The next update from a signed Rust installation must exercise the native manifest reader, the download and restart confirmation, and replacement by ShipIt. A structural package, an app-only candidate and a mock release server cannot establish these public-feed transitions. Confirm the public download page reflects the macOS minimum when publishing the new package.
+
 Repeat a lower-version-to-current installed update whenever updater code, Electron, Electron Builder, signing identity, bundle id, feed, artifact names, or Squirrel.Mac behavior changes.
 
 The accepted proof must show:
@@ -246,7 +243,7 @@ The accepted proof must show:
 - the lower app is Developer ID-signed, notarized, stapled, and installed under `/Applications`;
 - `Contents/Resources/app-update.yml` in the lower app names `Mat-Tom-Son/amplefile`;
 - the lower app's **AmpleFile > Check for Updates...** command offers the expected higher version and the Settings update surface reports the same state;
-- the cached ZIP SHA-256 equals the published GitHub asset digest;
+- the downloaded ZIP SHA-256 equals the published GitHub asset digest, recorded before the confirmed restart clears the native cache;
 - AmpleFile shuts down, replaces the app, and relaunches at the higher version;
 - `npm run desktop:verify:installed:mac` passes;
 - a full quit and reopen does not ask for repeated Keychain passwords.

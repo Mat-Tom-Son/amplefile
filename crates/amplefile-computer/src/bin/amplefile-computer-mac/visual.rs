@@ -8,9 +8,6 @@ use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use serde_json::{json, Value};
 use std::io;
 
-#[link(name = "ScreenCaptureKit", kind = "framework")]
-#[link(name = "Vision", kind = "framework")]
-#[link(name = "ImageIO", kind = "framework")]
 extern "C" {
     fn af_copy_window(
         pid: i32,
@@ -175,7 +172,7 @@ impl Frame {
             )?,
         ))
     }
-    pub fn to_pixels(&self, bounds: &Value) -> Option<Value> {
+    pub fn pixel_bounds(&self, bounds: &Value) -> Option<Value> {
         let r = rectangle(bounds)?;
         let x = self.pixels.width / self.rect.size.width;
         let y = self.pixels.height / self.rect.size.height;
@@ -206,7 +203,7 @@ mod tests {
         let mapped = f.point(&p).unwrap();
         assert_eq!((mapped.x, mapped.y), (-475., -35.));
         assert_eq!(
-            f.to_pixels(&json!({"x":-475,"y":-35,"width":22,"height":15}))
+            f.pixel_bounds(&json!({"x":-475,"y":-35,"width":22,"height":15}))
                 .unwrap(),
             json!({"x":450.0,"y":130.0,"w":44.0,"h":30.0})
         );

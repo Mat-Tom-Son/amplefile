@@ -59,8 +59,47 @@ impl EngineStart {
     }
 }
 
+#[derive(Default)]
+struct DesktopStartup {
+    active: Option<Arc<EngineStart>>,
+    closing: bool,
+}
+
+// One interactive process owns one profile. Only a terminal desktop shutdown
+// closes admission. CLI connections and standalone Engine launches are separate.
+static STARTING: Mutex<DesktopStartup> = Mutex::new(DesktopStartup {
+    active: None,
+    closing: false,
+});
+
+fn stop_starting_engines(starting: &Mutex<DesktopStartup>, deadline: Instant) -> io::Result<()> {
+    let active = {
+        let mut startup = starting.lock().recover_poison();
+        startup.closing = true;
+        startup.active.clone()
+    };
+    if let Some(start) = active {
+        let result = start.result.lock().recover_poison();
+        let (result, _) = start
+            .finished
+            .wait_timeout_while(
+                result,
+                deadline.saturating_duration_since(Instant::now()),
+                |result| result.is_none(),
+            )
+            .recover_poison();
+        if result.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "The Engine was still starting when AmpleFile quit.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 struct EngineStartGuard<'a> {
-    starting: &'a Mutex<Option<Arc<EngineStart>>>,
+    starting: &'a Mutex<DesktopStartup>,
     start: &'a EngineStart,
     result: Option<EngineStartResult>,
 }
@@ -74,7 +113,7 @@ impl Drop for EngineStartGuard<'_> {
             ))
         });
         *self.start.result.lock().recover_poison() = Some(result);
-        *self.starting.lock().recover_poison() = None;
+        self.starting.lock().recover_poison().active = None;
         self.start.finished.notify_all();
     }
 }
@@ -86,9 +125,13 @@ fn start_desktop_engine(
 ) -> crate::HostResult<HostClient> {
     // One desktop process owns one interactive profile. Concurrent calls
     // keep the same attempt alive until each has received its result.
-    static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
     let mut current = STARTING.lock().recover_poison();
-    if let Some(start) = current.as_ref().cloned() {
+    if current.closing {
+        return Err(
+            io::Error::new(io::ErrorKind::ConnectionAborted, "AmpleFile is quitting.").into(),
+        );
+    }
+    if let Some(start) = current.active.clone() {
         drop(current);
         return start.wait(root);
     }
@@ -98,9 +141,13 @@ fn start_desktop_engine(
         start: &start,
         result: None,
     };
-    *current = Some(start.clone());
+    current.active = Some(start.clone());
     drop(current);
     let result = HostClient::connect(root).or_else(|_| {
+        #[cfg(target_os = "macos")]
+        if amplefile_core::identity::MAC_PACKAGED {
+            crate::release_handoff::check_mac_profile(root)?;
+        }
         login_environment::apply(&mut command);
         spawn_engine(command, binary)?;
         HostClient::wait_for_engine(root)
@@ -879,13 +926,21 @@ impl HostClient {
         Self::shutdown_desktop_with_timeout(root, Duration::from_secs(3))
     }
 
-    #[cfg(target_os = "linux")]
     pub fn shutdown_desktop_for_restart(root: &Path) -> crate::HostResult<()> {
-        Self::shutdown_desktop_with_timeout(root, Duration::from_secs(30))
+        let timeout = Duration::from_secs(30);
+        let deadline = Instant::now() + timeout;
+        Self::shutdown_desktop_with_timeout(root, timeout)?;
+        // The session token goes away before the old Engine drops its profile
+        // and the compatibility listener. A relaunch must wait for both.
+        wait_for_owner_release(&state_directory(root)?, deadline)?;
+        Ok(())
     }
 
     fn shutdown_desktop_with_timeout(root: &Path, timeout: Duration) -> crate::HostResult<()> {
         let deadline = Instant::now() + timeout;
+        if desktop_lifetime::owns(&root.canonicalize()?) {
+            stop_starting_engines(&STARTING, deadline)?;
+        }
         let session = state_directory(root)?.join("session");
         let client = match Self::client_for(root, "session") {
             Ok(client) => client,
@@ -905,6 +960,36 @@ impl HostClient {
                     ));
                 }
                 Ok(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
+}
+
+fn wait_for_owner_release(state: &Path, deadline: Instant) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let lock = match fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(state.join("owner.lock"))
+    {
+        Ok(file) if file.metadata()?.is_file() => file,
+        Ok(_) => return Err(io::Error::other("Unexpected Engine lock.")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(fs::TryLockError::Error(error)) => return Err(error),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "The previous Engine still owns this profile.",
+                ));
             }
         }
     }
@@ -1083,10 +1168,74 @@ mod transport_tests {
     }
 
     #[test]
+    fn restart_waits_for_the_engine_lock_even_after_the_session_disappears() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let state = tempfile::tempdir()?;
+        wait_for_owner_release(state.path(), Instant::now())?;
+        let path = state.path().join("owner.lock");
+        let owner = fs::File::create(&path)?;
+        owner.lock()?;
+        assert_eq!(
+            wait_for_owner_release(state.path(), Instant::now())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(40));
+                drop(owner);
+            });
+            wait_for_owner_release(state.path(), Instant::now() + Duration::from_secs(5))
+        })?;
+        let target = state.path().join("other");
+        fs::rename(&path, &target)?;
+        symlink(target, path)?;
+        assert!(wait_for_owner_release(state.path(), Instant::now()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shutdown_quiesces_an_inflight_start_and_keeps_admission_closed() -> io::Result<()> {
+        let start = Arc::new(EngineStart::default());
+        let starting = Mutex::new(DesktopStartup {
+            active: Some(start.clone()),
+            closing: false,
+        });
+        let guard = EngineStartGuard {
+            starting: &starting,
+            start: &start,
+            result: None,
+        };
+        assert_eq!(
+            stop_starting_engines(&starting, Instant::now())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(starting.lock().unwrap().closing);
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(40));
+                drop(guard);
+            });
+            stop_starting_engines(&starting, Instant::now() + Duration::from_secs(5))
+        })?;
+        let startup = starting.lock().unwrap();
+        assert!(startup.closing);
+        assert!(startup.active.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let start = Arc::new(EngineStart::default());
-        let starting = Mutex::new(Some(start.clone()));
+        let starting = Mutex::new(DesktopStartup {
+            active: Some(start.clone()),
+            closing: false,
+        });
         let panic = std::panic::catch_unwind(|| {
             let _guard = EngineStartGuard {
                 starting: &starting,
@@ -1096,7 +1245,7 @@ mod transport_tests {
             panic!("interrupted Engine startup fixture");
         });
         assert!(panic.is_err());
-        assert!(starting.lock().unwrap().is_none());
+        assert!(starting.lock().unwrap().active.is_none());
         assert!(start.result.lock().unwrap().is_some());
         let error = start
             .wait(root.path())

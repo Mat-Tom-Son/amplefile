@@ -1079,7 +1079,7 @@ fn snapshot(
         "ref": id,
         "role": role.trim_start_matches("AX"),
         "title": name,
-        "rect": look.frame.and_then(|frame| window_bounds(e).and_then(|r| frame.to_pixels(&r))),
+        "rect": look.frame.and_then(|frame| window_bounds(e).and_then(|r| frame.pixel_bounds(&r))),
         "subrole": subrole,
         "identifier": identifier,
         "isTextInput": input && !protected && !disabled,

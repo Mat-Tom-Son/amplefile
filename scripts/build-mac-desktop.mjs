@@ -1,11 +1,14 @@
-import { execFile, spawn } from "node:child_process";
+import { buildNativeApp, distributionArguments } from "./mac-native/build.mjs";
+import { macTarget, minimum, nativeEnvironment } from "./mac-native/config.mjs";
+import { verifyNativeApp, verifySignedDmg } from "./mac-native/verify.mjs";
+import yaml from "js-yaml";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { assertLocalReleaseVerification, assertVerifiedBuildOrder, withReleaseVerificationLock } from "./local-release-verification.mjs";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import feedModule from "./mac-release-feed.cjs";
 import {
   assertArtifactReceipt,
@@ -20,19 +23,16 @@ import {
 } from "./mac-release-state.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const execFileAsync = promisify(execFile);
 const identity = JSON.parse(readFileSync(join(rootDir, "src", "shared", "product-identity.json"), "utf8"));
 const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
 loadLocalReleaseEnvironment();
 const feed = feedModule.macReleaseRepository(identity);
-const builderCli = join(rootDir, "node_modules", "electron-builder", "out", "cli", "cli.js");
 const releaseBuild = process.argv.includes("--release");
-const unsignedSmokeBuild = process.argv.includes("--unsigned-smoke") || !releaseBuild;
 const resumeBuild = process.argv.includes("--resume");
 const arch = readOption("--arch") || (process.arch === "x64" ? "x64" : "arm64");
 const version = String(packageJson.version ?? "").trim();
 const builderDir = join(rootDir, "out", "builder");
-const appPath = join(builderDir, `mac-${arch}`, `${identity.productName}.app`);
+const target = macTarget(releaseBuild ? "distribution" : "smoke", arch);
 const artifactStem = `${identity.productName}-${version}-mac-${arch}`;
 const packageArtifacts = [
   `out/builder/${artifactStem}.dmg`,
@@ -52,7 +52,6 @@ const verifiedArtifacts = [...packageArtifacts, ...manifestArtifacts, "out/build
 if (process.platform !== "darwin") throw new Error(`${identity.productName} macOS artifacts must be built on a Mac host.`);
 if (releaseBuild && process.argv.includes("--unsigned-smoke")) throw new Error("Use either --release or --unsigned-smoke, not both.");
 if (resumeBuild && !releaseBuild) throw new Error("Only a signed macOS release build can be resumed.");
-if (arch !== "arm64" && arch !== "x64") throw new Error(`Unsupported macOS architecture: ${arch}.`);
 if (!version) throw new Error("package.json does not declare a macOS release version.");
 if (releaseBuild) assertReleaseCredentials();
 
@@ -96,7 +95,7 @@ async function buildResumableRelease(verification) {
     await validateResumeCheckpoint(state);
     console.log(`[${identity.productName} macOS release] Resuming at ${nextIncompleteStage(state) ?? "completed verification"}.`);
   } else {
-    const prepare = await timedStage("prepare", () => runNpmScript("desktop:prepare", envPatch));
+    const prepare = await timedStage("prepare", prepareNative);
     await cleanMacArtifacts(arch);
     state = await writeReleaseState(statePath, {
       schemaVersion: 1,
@@ -146,30 +145,6 @@ async function buildResumableRelease(verification) {
 
   console.log(`[${identity.productName} macOS release] Candidate is complete. Later retries may use npm run desktop:make:mac:release:resume.`);
 
-  async function runBuilder() {
-    await run(process.execPath, [
-      builderCli,
-      "--config",
-      "electron-builder.desktop.cjs",
-      "--mac",
-      "dmg",
-      "zip",
-      `--${arch}`,
-      "--publish",
-      "never",
-    ], envPatch);
-  }
-
-  async function verifyPackagedAssets() {
-    await run(process.execPath, [
-      join(rootDir, "scripts", "verify-packaged-app-assets.mjs"),
-      "--platform",
-      "darwin",
-      "--package-dir",
-      `out/builder/mac-${arch}`,
-    ], envPatch);
-  }
-
   async function validateResumeCheckpoint(savedState) {
     if (!savedState.stages.package?.completedAt) return;
     await assertSignedAppCheckpoint();
@@ -192,28 +167,13 @@ async function buildResumableRelease(verification) {
   }
 
   async function assertSignedAppCheckpoint() {
-    if (!existsSync(appPath)) throw new Error(`Checkpointed release app is missing: ${appPath}.`);
-    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
-    await run("/usr/bin/xcrun", ["stapler", "validate", appPath]);
-    await run("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=4", appPath]);
+    await verifyNativeApp(target);
   }
 
   async function assertTrustedInProgressDmg(receiptError) {
     const dmgPath = join(builderDir, `${artifactStem}.dmg`);
     try {
-      await run("/usr/bin/codesign", ["--verify", "--strict", "--verbose=2", dmgPath]);
-      const signature = await execFileAsync("/usr/bin/codesign", ["--display", "--verbose=4", dmgPath], {
-        cwd: rootDir,
-        env: { ...process.env, ...envPatch },
-      });
-      const details = `${signature.stdout}\n${signature.stderr}`;
-      const expectedIdentity = descriptor.signIdentity.replace(/^Developer ID Application:\s*/i, "");
-      if (!details.includes(`Authority=Developer ID Application: ${expectedIdentity}`)) {
-        throw new Error("the DMG signature does not match the configured Developer ID identity");
-      }
-      if (descriptor.teamId && !details.includes(`TeamIdentifier=${descriptor.teamId}`)) {
-        throw new Error(`the DMG signature does not match Team ${descriptor.teamId}`);
-      }
+      verifySignedDmg(dmgPath);
       console.log(`[${identity.productName} macOS release] DMG bytes changed during an interrupted finalization but retain the configured Developer ID signature; the idempotent finalizer will continue.`);
     } catch (signatureError) {
       throw new Error(
@@ -223,31 +183,33 @@ async function buildResumableRelease(verification) {
   }
 }
 
+async function prepareNative() {
+  await runNpmScript("desktop:index-model", envPatch);
+  await run(process.execPath, ["scripts/generate-dmg-background.mjs"], envPatch);
+}
+
+async function runBuilder() {
+  // Build and seal the Rust app first. The existing archiver is responsible
+  // only for the installer layout, ZIP, blockmaps and updater metadata.
+  await buildNativeApp(target.channel, arch);
+  await run(process.execPath, distributionArguments(target), {
+    ...envPatch, CSC_IDENTITY_AUTO_DISCOVERY: "false",
+  }, nativeEnvironment("development"));
+  const path = join(builderDir, "latest-mac.yml");
+  const manifest = yaml.load(readFileSync(path, "utf8"), { schema: yaml.JSON_SCHEMA });
+  manifest.minimumSystemVersion = minimum.darwin;
+  await writeFile(path, yaml.dump(manifest, { lineWidth: -1, schema: yaml.JSON_SCHEMA }));
+}
+
+async function verifyPackagedAssets() {
+  await verifyNativeApp(target);
+}
+
 async function buildUnsignedSmoke() {
-  await timedStage("prepare", () => runNpmScript("desktop:prepare", envPatch));
+  await timedStage("prepare", prepareNative);
   await cleanMacArtifacts(arch);
-  await timedStage("unsigned package", async () => {
-    await run(process.execPath, [
-      builderCli,
-      "--config",
-      "electron-builder.desktop.cjs",
-      "--mac",
-      "dmg",
-      "zip",
-      `--${arch}`,
-      "--publish",
-      "never",
-    ], envPatch);
-  });
-  await timedStage("packaged asset verification", async () => {
-    await run(process.execPath, [
-      join(rootDir, "scripts", "verify-packaged-app-assets.mjs"),
-      "--platform",
-      "darwin",
-      "--package-dir",
-      `out/builder/mac-${arch}`,
-    ], envPatch);
-  });
+  await timedStage("ad hoc native Mac package", runBuilder);
+  await timedStage("packaged asset verification", verifyPackagedAssets);
   await timedStage("release manifest", () => runNpmScript("desktop:manifest:release:mac", envPatch));
   await timedStage("strict release verification", () => runNpmScript("desktop:verify:release:mac", envPatch));
 }
@@ -280,7 +242,7 @@ function assertReleaseCredentials() {
   const hasAppleId = every("APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID");
   const hasKeychainProfile = Boolean(value(process.env.APPLE_KEYCHAIN_PROFILE));
   if (!hasApiKey && !hasAppleId && !hasKeychainProfile) {
-    throw new Error("Configure one complete electron-builder notarization credential set before a release build.");
+    throw new Error("Configure one complete notarization credential set before a release build.");
   }
 }
 
@@ -307,11 +269,11 @@ function runNpmScript(scriptName, patch) {
   return run(npm.command, [...npm.argsPrefix, "run", scriptName], patch);
 }
 
-function run(command, args, patch = {}) {
+function run(command, args, patch = {}, environment = process.env) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, {
       cwd: rootDir,
-      env: { ...process.env, ...patch },
+      env: { ...environment, ...patch },
       stdio: "inherit",
     });
     child.on("error", rejectPromise);

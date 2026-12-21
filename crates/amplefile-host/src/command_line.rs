@@ -8,7 +8,7 @@ use std::{
 };
 
 const SKILL: &str = include_str!("../../amplefile-cli/src/outside-agent.md");
-use amplefile_core::identity::CLI_COMMAND as NATIVE_NAME;
+use amplefile_core::identity::{CLI_COMMAND as NATIVE_NAME, CLI_EXECUTABLE};
 const RELEASED_NAME: &str = "amplefile";
 const TARGETS: [&str; 2] = ["codex", "claude"];
 
@@ -28,6 +28,20 @@ fn executable(path: &Path) -> bool {
 
 fn same_command(path: &Path, binary: &Path) -> bool {
     executable(path) && fs::canonicalize(path).ok().as_deref() == Some(binary)
+}
+
+// Older Mac releases can already have a login-shell entry pointing to this
+// bundle. Recognize it only when the named command belongs to this exact app.
+// An administrator owns the entry. Only the user's own link can be removed.
+#[cfg(target_os = "macos")]
+fn mac_login_command(binary: &Path, entry: &Path) -> Option<PathBuf> {
+    let bin = binary.parent()?.parent()?.join("bin");
+    let path = bin.join(NATIVE_NAME);
+    let record = fs::read_to_string(entry).ok()?;
+    if !record.lines().any(|line| Path::new(line) == bin) {
+        return None;
+    }
+    same_command(&path, binary).then_some(path)
 }
 
 fn agent_directory(home: &Path, target: &str) -> crate::HostResult<PathBuf> {
@@ -124,19 +138,27 @@ impl CommandLine {
         if let Some(image) = amplefile_platform::appimage::image_for_current_binary() {
             return Ok(Self::at(home, Some(image), true, Path::new("/usr/bin")));
         }
-        let binary = [
-            exe.clone(),
-            exe.with_file_name(RELEASED_NAME),
-            exe.with_file_name(NATIVE_NAME),
-        ]
-        .into_iter()
-        .find(|p| {
-            p.file_name()
-                .is_some_and(|name| name == RELEASED_NAME || name == NATIVE_NAME)
-                && executable(p)
-        })
-        .and_then(|p| fs::canonicalize(p).ok());
-        Ok(Self::at(home, binary, false, Path::new("/usr/bin")))
+        let binary = [exe.clone(), exe.with_file_name(CLI_EXECUTABLE)]
+            .into_iter()
+            .chain((CLI_EXECUTABLE == RELEASED_NAME).then(|| exe.with_file_name(NATIVE_NAME)))
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|name| name == CLI_EXECUTABLE || name == NATIVE_NAME)
+                    && executable(p)
+            })
+            .and_then(|p| fs::canonicalize(p).ok());
+        let setup = Self::at(home, binary, false, Path::new("/usr/bin"));
+        #[cfg(target_os = "macos")]
+        if let Some(binary) = setup.binary.as_ref()
+            && let Some(command) =
+                mac_login_command(binary, &Path::new("/etc/paths.d").join(NATIVE_NAME))
+        {
+            return Ok(Self {
+                packaged: Some(command),
+                ..setup
+            });
+        }
+        Ok(setup)
     }
 
     fn at(home: PathBuf, binary: Option<PathBuf>, appimage: bool, system_bin: &Path) -> Self {
@@ -156,7 +178,9 @@ impl CommandLine {
             same_command(&path, binary).then_some(path)
         });
         let legacy_link = binary.as_ref().and_then(|binary| {
-            (fs::symlink_metadata(&local_released).is_ok_and(|meta| meta.file_type().is_symlink())
+            (NATIVE_NAME != RELEASED_NAME
+                && fs::symlink_metadata(&local_released)
+                    .is_ok_and(|meta| meta.file_type().is_symlink())
                 && same_command(&local_released, binary))
             .then_some(local_released)
         });
@@ -408,6 +432,35 @@ mod tests {
         fs::write(path, "#!/bin/sh\nexit 0\n")?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
         path.canonicalize()
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_login_entry_must_resolve_to_this_bundle() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let bundle = tmp
+            .path()
+            .canonicalize()?
+            .join("A Folder/AmpleFile.app/Contents");
+        let bin = bundle.join("bin");
+        fs::create_dir_all(&bin)?;
+        fs::create_dir_all(bundle.join("MacOS"))?;
+        let binary = test_executable(&bundle.join("MacOS/amplefile-cli"))?;
+        let entry = tmp.path().join("entry");
+        fs::write(&entry, format!("{}\n", bin.display()))?;
+        assert!(mac_login_command(&binary, &entry).is_none());
+        symlink("../MacOS/amplefile-cli", bin.join(NATIVE_NAME))?;
+        assert_eq!(
+            mac_login_command(&binary, &entry),
+            Some(bin.join(NATIVE_NAME))
+        );
+        fs::write(&entry, "/Applications/A Different.app/Contents/bin\n")?;
+        assert!(mac_login_command(&binary, &entry).is_none());
+        fs::write(&entry, format!("{}\n", bin.display()))?;
+        fs::remove_file(bin.join(NATIVE_NAME))?;
+        test_executable(&bin.join(NATIVE_NAME))?;
+        assert!(mac_login_command(&binary, &entry).is_none());
+        Ok(())
     }
 
     #[test]

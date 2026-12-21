@@ -58,6 +58,10 @@ mod launch;
 mod linux_integration;
 #[cfg(target_os = "linux")]
 mod linux_picker;
+#[cfg(target_os = "macos")]
+mod mac_menu;
+#[cfg(target_os = "macos")]
+mod mac_updates;
 mod menus;
 mod models;
 mod motion;
@@ -93,10 +97,13 @@ mod tour;
 mod transcript;
 mod transfers;
 mod trash;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod update_work;
 mod version_history;
 mod views;
 mod window_book;
 mod window_chrome;
+mod window_commands;
 mod window_notices;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
@@ -107,8 +114,6 @@ use gpui::{
     TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, actions,
     prelude::*, size,
 };
-#[cfg(not(target_os = "linux"))]
-use gpui::{Menu, MenuItem};
 use gpui_component::Root;
 use std::{
     cell::RefCell,

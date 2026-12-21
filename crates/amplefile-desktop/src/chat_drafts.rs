@@ -16,7 +16,7 @@ pub(super) fn write(state: &Path, key: &(String, String), draft: Option<&Draft>)
 }
 
 pub(super) fn read(state: &Path, key: &(String, String)) -> Option<Draft> {
-    preferences::read(&desktop_chat_draft_path(state, &key.0, &key.1))
+    preferences::read_session(&desktop_chat_draft_path(state, &key.0, &key.1))
         .ok()
         .flatten()
 }
@@ -29,7 +29,7 @@ impl FileManager {
         if self.agent_send_pending()
             || self.chat.id.is_empty()
             || self.chat.child.is_some()
-            || self.chat.tab != crate::chat::PanelTab::Chat
+            || (self.agent && self.chat.tab != crate::chat::PanelTab::Chat)
         {
             return;
         }
@@ -37,7 +37,13 @@ impl FileManager {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(180))
                 .await;
-            let _ = view.update(cx, |v, cx| v.flush_chat_draft(cx));
+            let _ = view.update(cx, |v, cx| {
+                if v.chat.tab == crate::chat::PanelTab::Chat {
+                    v.flush_chat_draft(cx);
+                } else if !v.agent {
+                    cx.emit(crate::tabs::TabEvent::FolderDraftChanged);
+                }
+            });
         }));
     }
 
@@ -126,7 +132,7 @@ pub(super) fn place_caret(
 #[derive(Default)]
 pub(super) struct Drafts {
     pub(super) carets: Carets,
-    pub(crate) folder_ids: HashMap<PathBuf, String>,
+    pub(crate) folder_ids: HashMap<(String, PathBuf), String>,
     pub(crate) by_chat: HashMap<(String, String), attachments::Draft>,
     pub(crate) last_chat: HashMap<String, String>,
 }

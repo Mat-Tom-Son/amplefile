@@ -60,6 +60,7 @@ async fn choose_app() -> io::Result<Option<PathBuf>> {
     panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(
         "/Applications",
     ))));
+    // SAFETY: UniformTypeIdentifiers exports this immutable type on every supported Mac.
     panel.setAllowedContentTypes(&NSArray::from_slice(&[unsafe { UTTypeApplicationBundle }]));
 
     let (sender, receiver) = async_channel::bounded(1);

@@ -142,7 +142,10 @@ impl Settings {
         SettingsPane::rail(ui, narrow, rgb(Color::Sidebar), rail, close())
     }
     pub(super) fn content(&self, narrow: bool, inner: gpui::AnyElement, cx: &Context<Self>) -> Div {
-        let mut body = SettingsPane::body(&self.navigation.body);
+        let mut body = SettingsPane::body(&self.navigation.body)
+            .when(self.page == Page::About && !self.icon_credits, |body| {
+                body.pb(SPACE_12)
+            });
         if self.read_failed
             && !self.page.inline_read_error()
             && let Some(error) = &self.error
@@ -199,11 +202,27 @@ impl Settings {
             self.page.label(),
             (!narrow).then(close),
             body,
-            crate::controls::scrollbar(
-                "settings-scrollbar",
-                &self.navigation.body,
-                self.focus.clone(),
-            ),
+            div()
+                .absolute()
+                .inset_0()
+                // The fade is painted as a quad. Leave the dialog's rounded
+                // corners untouched, inside the page's horizontal padding.
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .left(RADIUS_DIALOG)
+                        .right(RADIUS_DIALOG)
+                        .child(crate::controls::scroll_edges(
+                            self.navigation.body.clone(),
+                            rgb(Color::Panel),
+                        )),
+                )
+                .child(crate::controls::scrollbar(
+                    "settings-scrollbar",
+                    &self.navigation.body,
+                    self.focus.clone(),
+                )),
         )
     }
     pub(super) fn shortcuts(&self, cx: &App) -> Div {
@@ -305,7 +324,7 @@ impl Settings {
         crate::dialog::close(w, cx);
         cx.defer(crate::window_book::replay_tour);
     }
-    pub(super) fn about(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn about(&self, inline: bool, cx: &Context<Self>) -> Div {
         let ui = crate::appearance::ui();
         let details = |label: &'static str, value: &'static str| {
             SettingsRow::detail(ui, false)
@@ -318,30 +337,56 @@ impl Settings {
                 ))
         };
         let version = format!("Version {}", amplefile_core::identity::VERSION);
-        col()
-            .gap(SPACE_16)
-            .pt(SPACE_4)
+        let icon = gpui::img(gpui::ImageSource::Resource(gpui::Resource::Embedded(
+            "about-app.png".into(),
+        )));
+        let label = col()
+            .gap(SPACE_2)
+            .when(!inline, |label| label.items_center())
             .child(
-                col()
-                    .items_center()
-                    .gap(SPACE_2)
-                    .child(
-                        gpui::img(gpui::ImageSource::Resource(gpui::Resource::Embedded(
-                            "about-app.png".into(),
-                        )))
-                        .size(ABOUT_ICON_SIZE).mb(SPACE_6),
-                    )
-                    .child(
-                        ui.metrics.text(div(), Text::Display)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("AmpleFile"),
-                    )
-                    .child(semantics::text("about-version", version.clone(), note(version))),
+                ui.metrics
+                    .text(div(), Text::Display)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("AmpleFile"),
             )
+            .child(semantics::text(
+                "about-version",
+                version.clone(),
+                note(version),
+            ));
+        let identity = if inline {
+            row()
+                .justify_center()
+                .gap(SPACE_12)
+                .child(icon.size(ABOUT_ICON_SIZE / 2.))
+                .child(label)
+        } else {
+            col()
+                .items_center()
+                .gap(SPACE_8)
+                .child(icon.size(ABOUT_ICON_SIZE))
+                .child(label)
+        };
+        col()
+            .gap(if inline { SPACE_12 } else { SPACE_16 })
+            .pt(SPACE_4)
+            .child(identity)
             .child(
                 settings_card().child(details("License", "MIT")).child({
-                    #[cfg(not(target_os = "linux"))]
-                    let updates = details("Updates", "Replace this local build with a newer version to update.");
+                    #[cfg(target_os = "macos")]
+                    let updates = if let Some(update) = crate::mac_updates::Updates::view(cx) {
+                        SettingsRow::layout(ui, false)
+                            .child(col().gap(SPACE_2).flex_1().min_w_0().child("Updates").child(semantics::text(
+                                "installed-update-status", update.message.clone(), note(update.message),
+                            )))
+                            .child(settings_action("mac-update-action", update.action)
+                                .disabled(!update.enabled)
+                                .on_click(cx.listener(|s, _, window, cx| crate::mac_updates::Updates::act(&s.state, window, cx))))
+                    } else {
+                        details("Updates", "This build updates manually.")
+                    };
+                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+                    let updates = details("Updates", "This build updates manually.");
                     #[cfg(target_os = "linux")]
                     let updates = {
                         use crate::installed_updates::{InstalledUpdate, Status};
@@ -397,6 +442,7 @@ impl Settings {
                                 cx.notify();
                             }),
                         )
+                        .reveal_in(&self.navigation.body)
                         .when(self.icon_credits, |disclosure| disclosure.body(
                             col().gap(SPACE_8)
                                 .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))

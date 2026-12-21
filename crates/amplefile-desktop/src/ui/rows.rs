@@ -44,7 +44,7 @@ impl SectionHeader {
             .text(row(), Text::Caption)
             .w_full()
             .min_w_0()
-            .h(ui.metrics.heading())
+            .min_h(ui.metrics.heading())
             .flex_shrink_0()
             .pt(SPACE_6)
             .pl(inset)
@@ -424,6 +424,12 @@ impl Toggle {
 pub struct UpdateRow;
 
 impl UpdateRow {
+    /// The dismiss button floats above the row on hover or keyboard focus.
+    /// Reserve its hit box in both states so the label never jumps under it.
+    pub fn with_dismiss_space(row: Stateful<Div>) -> Stateful<Div> {
+        row.pr(UPDATE_HIDE_INSET + HEADING_ACTION + SPACE_4)
+    }
+
     pub fn command(
         ui: Ui,
         id: impl Into<ElementId>,
@@ -481,7 +487,7 @@ pub fn section_heading_label(
         .gap(SPACE_4)
         .rounded(RADIUS_CONTROL)
         .text_color(ui.palette.subtle)
-        .child(ui.ellipsis(title, Text::Caption))
+        .child(div().min_w_0().whitespace_normal().child(title))
         .child(caret)
         .children(count.map(|count| row().ml_auto().child(count)))
 }

@@ -179,6 +179,47 @@ impl FolderHeader {
             }
     }
 
+    /// Preserve the chosen density while three two-line switches fit under
+    /// the heading. In shorter panes give up padding before reducing the
+    /// number of visible suggestions. Labels keep their full line height.
+    pub fn automation_row(viewport: Pixels, metrics: Metrics, count: usize) -> (Pixels, Pixels) {
+        let line = metrics.line(Text::Body).ceil();
+        let normal = metrics.info_row().ceil();
+        let needed = metrics.automation_heading()
+            + SPACE_4
+            + BORDER
+            + (line * 2. + SPACE_12).max(normal) * 3.
+            + SPACE_12 * 2.;
+        if count >= 3 && viewport > Pixels::ZERO && viewport < needed {
+            (
+                metrics.standard_button().max(line + SPACE_12).ceil(),
+                SPACE_3,
+            )
+        } else {
+            (normal, SPACE_6)
+        }
+    }
+
+    /// Budget for a wrapped pair of actions and the full Automations heading.
+    /// Only yield the extra vertical padding when the Info pane is very short.
+    /// Use the viewport, independent of the current animation and thumbnail.
+    pub fn tile_height(viewport: Pixels, metrics: Metrics, has_section: bool) -> Pixels {
+        if !has_section || viewport <= Pixels::ZERO {
+            return metrics.tile();
+        }
+        let header = SPACE_6
+            + BORDER
+            + metrics.line(Text::Title)
+            + SPACE_3
+            + metrics.line(Text::Compact)
+            + Self::INLINE.gaps(true);
+        let reserved = header + SPACE_8 + metrics.automation_heading() + SPACE_12;
+        ((viewport - reserved) / 2.)
+            .floor()
+            .max(metrics.standard_button())
+            .min(metrics.tile())
+    }
+
     /// The page has already been laid out, including any wrapped labels.
     /// Remove exactly the space this layout contributed before choosing the
     /// next one. This keeps the result stable as suggestions arrive or leave.

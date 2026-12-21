@@ -54,16 +54,20 @@ impl Settings {
             settings_card()
                 .child(terminal)
                 .child(note(if packaged.is_some() {
-                    format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command; Worker shells already have it on PATH.")
+                    if cfg!(target_os = "macos") {
+                        format!("{command} is already available in new Terminal windows through this app’s login shell entry.")
+                    } else {
+                        format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command. Worker shells already have it on PATH.")
+                    }
                 } else if installed {
                     "Open a new Terminal window to use it.".into()
                 } else {
                     path.to_owned()
                 }).px(SPACE_14).pb(SPACE_8)),
         );
-        if installed && self.data["onPath"] == false {
+        if installed && packaged.is_none() && self.data["onPath"] == false {
             panel = panel.child(note(format!(
-                "Add the command’s directory to your PATH to use {command} in Terminal."
+                "If Terminal can’t find {command}, add ~/.local/bin to your PATH."
             )));
         }
         for key in ["shadowWarning", "setupMessage"] {

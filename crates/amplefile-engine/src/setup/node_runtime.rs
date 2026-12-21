@@ -390,7 +390,7 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
     }
 
     #[test]
-    #[ignore = "requires an extracted preview Node runtime beside this copied test executable"]
+    #[ignore = "requires the bundled Linux runtime or AMPLEFILE_TEST_NODE_ARCHIVE"]
     fn bundled_npm_installs_both_managed_packages_from_a_local_registry() -> io::Result<()> {
         use serde_json::json;
         use std::{
@@ -400,12 +400,20 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
             time::Duration,
         };
 
-        let runtime = packaged_bin(&std::env::current_exe()?)
-            .expect("copy the test executable beside node-runtime before running");
         let scratch = tempfile::tempdir()?;
         let state = scratch.path().canonicalize()?.join("profile");
         let engine = Engine::open_with_programs(&state, HashMap::new())?;
         let op = Operation::new(SetupAction::Install);
+        // Exercise the runtime selected by the Engine. On Mac the official
+        // archive is checked and installed into the disposable profile.
+        let runtime = if let Some(bin) = packaged_bin(&std::env::current_exe()?) {
+            bin
+        } else {
+            let path = std::env::var_os("AMPLEFILE_TEST_NODE_ARCHIVE")
+                .expect("set AMPLEFILE_TEST_NODE_ARCHIVE to the pinned archive");
+            let (archive, digest) = pinned_archive().expect("unsupported platform");
+            publish(&state, &archive, digest, fs::File::open(path)?, &op)?
+        };
         let registry = TcpListener::bind(("127.0.0.1", 0))?;
         registry.set_nonblocking(true)?;
         let origin = format!("http://{}", registry.local_addr()?);

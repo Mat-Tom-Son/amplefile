@@ -98,7 +98,7 @@ fn show(
     if let Err(e) = cx.open_window(options, move |w, cx| {
         w.set_window_title("AmpleFile Agent");
         #[cfg(target_os = "linux")]
-        crate::application_menu::apply_zoom(w, cx);
+        crate::window_commands::apply_zoom(w, cx);
         let handle = w.window_handle();
         let fallback_state = state.clone();
         w.on_anchored_popup_rejected(cx, move |cx| {

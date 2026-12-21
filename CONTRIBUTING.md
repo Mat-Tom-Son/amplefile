@@ -6,6 +6,8 @@ This branch builds the GPUI and Rust preview. See [AGENTS.md](AGENTS.md) for rep
 
 Install Git, a Rust toolchain that supports edition 2024 and the versions in `Cargo.lock`, Cargo, and the platform's C toolchain. On Fedora, the desktop uses Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes, Xrandr and Vulkan. Build-time development packages provide linker files and headers. Use Xvfb and a private session bus for headless Linux window checks. The release comparison and packaging tooling have additional requirements. [Linux build and package guide](docs/native-linux.md)
 
+For Apple silicon, [prepare the native Mac toolchain](docs/native-macos.md#prepare-the-mac). The [development build](docs/native-rust.md#build-the-apple-silicon-preview) runs alongside the installed app. Signed releases follow the [Mac release runbook](docs/macos-release.md).
+
 ## First run
 
 ```sh

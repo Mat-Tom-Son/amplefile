@@ -3118,9 +3118,12 @@ fn budget_suite() {
 }
 
 fn native_background_wait_suite() {
-    let mut cases = vec![(Harness::ClaudeCode, false), (Harness::Antigravity, false)];
-    #[cfg(target_os = "linux")]
-    cases.push((Harness::ClaudeCode, true));
+    let cases = [
+        (Harness::ClaudeCode, false),
+        (Harness::Antigravity, false),
+        #[cfg(target_os = "linux")]
+        (Harness::ClaudeCode, true),
+    ];
     for (harness, detached) in cases {
         let scratch = tempfile::tempdir().unwrap();
         let state = scratch.path().join("state");

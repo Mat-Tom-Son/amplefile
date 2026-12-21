@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import feedModule from "./mac-release-feed.cjs";
+import updateMetadata from "./mac-update-metadata.cjs";
 
 const { sameRepository, legacyMacBridge } = feedModule;
 
@@ -261,8 +262,15 @@ export function releaseNotes({ productName, version, arch, teamId }) {
   return [
     `${productName} ${version} for macOS`,
     "",
+    `The native Rust app requires **Apple silicon and macOS ${updateMetadata.nativeMinimumMacVersion.macOS} or later**.`,
+    "",
+    `For a first install, open the DMG and drag ${productName} to Applications. To update an installed copy, choose **${productName} → Check for Updates…**. Finish active work before you restart.`,
+    "",
+    "Before updating from 0.4.0, check any snoozed Chats. This version keeps Archive and Restore but no longer wakes snoozed Chats. It also leaves out the in-app Browser pane and its Worker tools.",
+    "",
+    "In Settings, use **AI Providers** to connect an AI agent app and **AI Models** to choose a model. **Computer Control** lets you give Workers access to other apps on your Mac.",
+    "",
     `Signed with Apple Team ID ${teamId}, notarized by Apple, and published for ${arch}.`,
-    "Use the DMG for a first install. Existing updater-capable Mac installs consume the ZIP and latest-mac.yml assets.",
   ].join("\n");
 }
 

@@ -264,8 +264,11 @@ impl Engine {
         if let Some(helpers) = &self.inner.release_helpers {
             dirs.insert(0, helpers.path().to_owned());
         } else if let Some(bin) = env::current_exe()?.parent()
-            && let Some(cli) = harness::resolve(bin.join("amplefile").as_os_str())
-                .and_then(|path| path.canonicalize().ok())
+            && let Some(cli) = harness::resolve(
+                bin.join(amplefile_core::identity::CLI_EXECUTABLE)
+                    .as_os_str(),
+            )
+            .and_then(|path| path.canonicalize().ok())
             && cli.parent() == Some(bin)
         {
             // Worker shells get a preview-specific name even in an unpackaged bundle.

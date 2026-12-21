@@ -18,6 +18,13 @@ pub fn state_root() -> crate::CoreResult<PathBuf> {
             return std::path::absolute(path).map_err(Into::into);
         }
     }
+    #[cfg(target_os = "macos")]
+    if crate::identity::MAC_PRODUCTION && !in_mac_bundle(&env::current_exe()?) {
+        return Err(crate::CoreError::with_kind(
+            io::ErrorKind::PermissionDenied,
+            "Run AmpleFile from its Mac app or set AMPLEFILE_DESKTOP_STATE_DIR to use a separate profile.",
+        ));
+    }
     #[cfg(target_os = "linux")]
     if crate::identity::RELEASED_LINUX && !installed_release()? {
         return Err(crate::CoreError::with_kind(
@@ -43,6 +50,44 @@ pub fn state_root() -> crate::CoreResult<PathBuf> {
         }
     };
     Ok(base.join(crate::identity::PROFILE))
+}
+
+// Keep a production-identity executable in a build directory from opening
+// the person's profile. A user may rename the .app in Finder.
+#[cfg(target_os = "macos")]
+fn in_mac_bundle(executable: &Path) -> bool {
+    let Some(macos) = executable.parent() else {
+        return false;
+    };
+    let Some(contents) = macos.parent() else {
+        return false;
+    };
+    let Some(app) = contents.parent() else {
+        return false;
+    };
+    app.extension().is_some_and(|s| s == "app")
+        && contents.ends_with("Contents")
+        && macos.ends_with("MacOS")
+        && contents.join("Info.plist").is_file()
+        && contents.join("Resources/input-manifest.json").is_file()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_default_profile_requires_the_assembled_app() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let contents = root.path().join("Renamed.app/Contents");
+    fs::create_dir_all(contents.join("Resources"))?;
+    let engine = contents.join("MacOS/amplefile-engine");
+    assert!(!in_mac_bundle(&engine));
+    fs::write(contents.join("Info.plist"), b"")?;
+    fs::write(contents.join("Resources/input-manifest.json"), b"")?;
+    assert!(in_mac_bundle(&engine));
+    assert!(!in_mac_bundle(
+        &root.path().join("release/amplefile-engine")
+    ));
+    assert!(!in_mac_bundle(&contents.join("Resources/amplefile-engine")));
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -500,10 +545,11 @@ pub(crate) fn usual_root(path: &Path) -> PathBuf {
         use std::os::unix::fs::MetadataExt;
         if let Ok(rest) = path.strip_prefix("/System/Volumes/Data") {
             let usual = Path::new("/").join(rest);
-            if let (Ok(a), Ok(b)) = (fs::metadata(path), fs::metadata(&usual)) {
-                if a.dev() == b.dev() && a.ino() == b.ino() {
-                    return usual;
-                }
+            if let (Ok(a), Ok(b)) = (fs::metadata(path), fs::metadata(&usual))
+                && a.dev() == b.dev()
+                && a.ino() == b.ino()
+            {
+                return usual;
             }
         }
     }

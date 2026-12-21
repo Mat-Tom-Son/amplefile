@@ -91,22 +91,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(target_os = "macos")]
     {
+        use amplefile_core::identity;
         use std::process::Command;
         let engine = stage.path().join("amplefile-engine");
-        let status = Command::new("/usr/bin/codesign")
-            .args([
-                "--force",
-                "--sign",
-                "-",
-                "--timestamp=none",
-                "--identifier",
-                amplefile_core::identity::ENGINE_APP_ID,
-            ])
-            .arg(&engine)
-            .status()?;
-        if !status.success() {
-            return Err("Could not sign the local Engine.".into());
-        }
+        mac_identity::sign(&engine, identity::ENGINE_APP_ID, false)?;
+        manifest["productVersion"] = json!(identity::VERSION);
+        manifest["channel"] = json!(identity::MAC_BUILD);
+        manifest["appId"] = json!(identity::APP_ID);
+        manifest["cliCommand"] = json!(identity::CLI_COMMAND);
         manifest["files"]["amplefile-engine"] =
             json!({"sha256":digest(&engine)?,"bytes":engine.metadata()?.len()});
         let helper = "amplefile-computer-mac";
@@ -117,6 +109,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "build",
                 "--release",
                 "--locked",
+                "--offline",
+                "-j",
+                "3",
                 "--bin",
                 helper,
                 "--message-format=json-render-diagnostics",

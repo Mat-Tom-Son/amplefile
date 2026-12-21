@@ -1,9 +1,9 @@
-//! Assemble a local Apple-silicon GPUI app with its own bundle identity.
+//! Assemble the local GPUI app, or stage its signed nested code for the Mac packager.
 #[path = "package/mac_identity.rs"]
 mod mac_identity;
 #[path = "package/payload.rs"]
 mod payload;
-use mac_identity::engine_cdhash;
+use mac_identity::{engine_cdhash, sign};
 use payload::{Bundle, Result, checked, put};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -13,9 +13,8 @@ use std::{
     process::Command,
 };
 
-use amplefile_core::identity::MAC_BUNDLE as MAIN;
+use amplefile_core::identity::{self, MAC_BUNDLE as MAIN, MAC_PACKAGED, VERSION};
 const ICON: &[u8] = include_bytes!("../../../desktop/assets/icon.icns");
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXECUTABLES: [&str; 5] = [
     "amplefile-desktop",
     "amplefile-engine",
@@ -24,19 +23,6 @@ const EXECUTABLES: [&str; 5] = [
     "amplefile-index-worker",
 ];
 
-fn sign(file: &Path, id: Option<&str>, identity: &str) -> Result<()> {
-    let mut cmd = Command::new("/usr/bin/codesign");
-    cmd.args(["--force", "--sign", identity, "--timestamp=none"]);
-    if let Some(id) = id {
-        cmd.args(["--identifier", id]);
-    }
-    checked(cmd.arg(file))?;
-    checked(
-        Command::new("/usr/bin/codesign")
-            .args(["--verify", "--strict"])
-            .arg(file),
-    )
-}
 fn plist(contents: &Path, text: &str) -> Result<()> {
     let path = contents.join("Info.plist");
     put(&path, render_plist(text).as_bytes())?;
@@ -50,7 +36,9 @@ fn plist(contents: &Path, text: &str) -> Result<()> {
 fn render_plist(text: &str) -> String {
     text.replace("@VERSION@", VERSION)
         .replace("@APP_ID@", payload::ID)
-        .replace("@PROFILE@", amplefile_core::identity::PROFILE)
+        .replace("@PROFILE@", identity::PROFILE)
+        .replace("@EXECUTABLE@", identity::MAC_EXECUTABLE)
+        .replace("@CHANNEL@", identity::MAC_BUILD)
 }
 fn arm64(exe: &Path) -> Result<()> {
     let out = Command::new("/usr/bin/lipo")
@@ -87,13 +75,17 @@ fn bundle_plist_uses_the_same_identity_as_the_binaries() {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
-    // A stable developer identity lets macOS recognize the standalone
-    // helper across local builds. Never sign a distribution build here.
-    let (bundle, out, helper_identity) = match args.as_slice() {
-        [bundle, out] => (bundle, out, "-"),
-        [bundle, out, flag] if flag == Path::new("--sign-development-helper") => {
-            (bundle, out, "Apple Development:")
+    // The installer adds the updater, notices and icon catalog before
+    // sealing a staged app. Only a development build can finish here.
+    let (bundle, out, development_helper) = match args.as_slice() {
+        [bundle, out] if !MAC_PACKAGED => (bundle, out, false),
+        [bundle, out, flag] if !MAC_PACKAGED && flag == Path::new("--sign-development-helper") => {
+            (bundle, out, true)
         }
+        [bundle, out, flag] if MAC_PACKAGED && flag == Path::new("--stage-for-installer") => {
+            (bundle, out, false)
+        }
+        _ if MAC_PACKAGED => return Err("Use the Mac installer lane to package this build.".into()),
         _ => {
             return Err(
                 "Usage: local_macos NATIVE_BUNDLE OUTPUT_DIRECTORY [--sign-development-helper]"
@@ -106,6 +98,13 @@ fn main() -> Result<()> {
     }
     let bundle = bundle.canonicalize()?;
     let payload = Bundle::read(&bundle, "macos-aarch64")?;
+    if payload.contents["productVersion"] != VERSION
+        || payload.contents["channel"] != identity::MAC_BUILD
+        || payload.contents["appId"] != identity::APP_ID
+        || payload.contents["cliCommand"] != identity::CLI_COMMAND
+    {
+        return Err("The Mac payload was built for a different version or identity.".into());
+    }
     fs::create_dir_all(out)?;
     let destination = out.join(format!("macos-{}", payload.id));
     if destination.try_exists()? {
@@ -122,7 +121,13 @@ fn main() -> Result<()> {
     for exe in EXECUTABLES {
         let source = package.join(exe);
         arm64(&source)?;
-        fs::rename(source, bin.join(exe))?;
+        let installed_name = match exe {
+            "amplefile-desktop" => identity::MAC_EXECUTABLE,
+            "amplefile" => identity::CLI_EXECUTABLE,
+            _ => exe,
+        };
+        let installed = bin.join(installed_name);
+        fs::rename(source, &installed)?;
         if exe == "amplefile-engine" {
             // The helper was compiled for this already-signed Engine.
             checked(
@@ -131,10 +136,24 @@ fn main() -> Result<()> {
                     .arg(bin.join(exe)),
             )?;
         } else if exe != "amplefile-desktop" {
-            sign(&bin.join(exe), None, "-")?;
+            sign(
+                &installed,
+                &format!("{}.{installed_name}", payload::ID),
+                false,
+            )?;
         }
     }
-    let helper = resources.join("computer-helper/AmpleFile Computer.app");
+    let helper = if MAC_PACKAGED {
+        let cli = contents.join("bin");
+        fs::create_dir(&cli)?;
+        std::os::unix::fs::symlink(
+            format!("../MacOS/{}", identity::CLI_EXECUTABLE),
+            cli.join(identity::CLI_COMMAND),
+        )?;
+        contents.join("Helpers/AmpleFile Computer.app")
+    } else {
+        resources.join("computer-helper/AmpleFile Computer.app")
+    };
     let inside = helper.join("Contents");
     let bridge = inside.join("MacOS/bridge");
     fs::create_dir_all(
@@ -166,8 +185,8 @@ fn main() -> Result<()> {
     )?;
     sign(
         &helper,
-        Some(&format!("{}.computer", payload::ID)),
-        helper_identity,
+        &format!("{}.computer", payload::ID),
+        development_helper,
     )?;
     let mut sha = Sha256::new();
     io::copy(&mut fs::File::open(bridge)?, &mut sha)?;
@@ -192,12 +211,14 @@ fn main() -> Result<()> {
         &contents,
         include_str!("../../../packaging/native/macos-info.plist"),
     )?;
-    sign(&app, Some(payload::ID), "-")?;
-    checked(
-        Command::new("/usr/bin/codesign")
-            .args(["--verify", "--deep", "--strict"])
-            .arg(&app),
-    )?;
+    if !MAC_PACKAGED {
+        sign(&app, payload::ID, false)?;
+        checked(
+            Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep", "--strict"])
+                .arg(&app),
+        )?;
+    }
     fs::rename(build.path(), &destination)?;
     println!("{}", destination.join(MAIN).canonicalize()?.display());
     Ok(())

@@ -7,6 +7,8 @@ use std::{
     path::Path,
 };
 pub(super) mod legacy;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod model;
 mod palettes;
 pub mod store;
@@ -644,10 +646,11 @@ fn sync_native_appearance(cx: &App) {
             };
             let app = NSApplication::sharedApplication(main);
             // SAFETY: AppKit exports both immutable names on all supported Macs.
+            let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
             let appearance = match settings().mode {
                 Mode::System => None,
-                Mode::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
-                Mode::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
+                Mode::Light => NSAppearance::appearanceNamed(light),
+                Mode::Dark => NSAppearance::appearanceNamed(dark),
             };
             if app.appearance() != appearance {
                 app.setAppearance(appearance.as_deref());
@@ -714,32 +717,13 @@ fn apply(p: Appearance, cx: &mut App) {
     cx.refresh_windows()
 }
 #[cfg(target_os = "macos")]
-thread_local! {
-    static LAST_PROBE: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+pub(crate) fn refresh_device(cx: &mut App) {
+    let device = macos::current();
+    if DEVICE.replace(device) != device {
+        apply(settings(), cx);
+    }
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn refresh_device(cx: &mut App) {
-    if LAST_PROBE
-        .get()
-        .is_some_and(|time| time.elapsed() < std::time::Duration::from_secs(3))
-    {
-        return;
-    }
-    LAST_PROBE.set(Some(std::time::Instant::now()));
-    let read = cx
-        .background_executor()
-        .spawn(async { amplefile_platform::device_appearance() });
-    cx.spawn(async move |cx| {
-        let device = read.await;
-        let _ = cx.update(|cx| {
-            if DEVICE.replace(device) != device {
-                apply(settings(), cx);
-            }
-        });
-    })
-    .detach();
-}
 type Stamp = (u64, u64, i64, i64, u64);
 fn stamp(state: &Path, file: &str) -> Option<Stamp> {
     use std::os::unix::fs::MetadataExt;
@@ -794,6 +778,8 @@ pub fn load(state: &Path, cx: &mut App) {
             Appearance::default()
         }
     };
+    #[cfg(target_os = "macos")]
+    DEVICE.set(macos::current());
     apply(p, cx);
     watch_device(cx);
 }
@@ -888,13 +874,17 @@ fn watch_kde_buttons(cx: &mut App) {
 
 #[cfg(target_os = "macos")]
 fn watch_device(cx: &mut App) {
-    refresh_device(cx);
+    macos::watch(cx);
 }
 
 pub fn refresh_system(cx: &mut App) {
+    let changed = settings().mode == Mode::System;
     #[cfg(target_os = "macos")]
-    refresh_device(cx);
-    if settings().mode == Mode::System {
+    let changed = {
+        let device = macos::current();
+        DEVICE.replace(device) != device || changed
+    };
+    if changed {
         apply(settings(), cx)
     }
 }

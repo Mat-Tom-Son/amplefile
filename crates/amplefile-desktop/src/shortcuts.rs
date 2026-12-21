@@ -61,6 +61,25 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
         ),
         ("Tabs", "Show the next tab.", &tabs::NextTab),
         ("Tabs", "Show the previous tab.", &tabs::PriorTab),
+        ("Window", "Close the window.", &window_commands::CloseWindow),
+        (
+            "Window",
+            "Toggle full screen.",
+            &window_commands::ToggleFullscreen,
+        ),
+        ("Window", "Zoom in.", &window_commands::ZoomIn),
+        ("Window", "Zoom out.", &window_commands::ZoomOut),
+        ("Window", "Show actual size.", &window_commands::ActualSize),
+        #[cfg(target_os = "macos")]
+        ("Window", "Minimize the window.", &mac_menu::Minimize),
+        #[cfg(target_os = "macos")]
+        ("AmpleFile", "Hide AmpleFile.", &mac_menu::Hide),
+        #[cfg(target_os = "macos")]
+        (
+            "AmpleFile",
+            "Hide other applications.",
+            &mac_menu::HideOthers,
+        ),
         ("AmpleFile", "Open a new window at this folder.", &NewWindow),
         (
             "AmpleFile",

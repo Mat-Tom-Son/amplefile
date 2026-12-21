@@ -2,7 +2,7 @@
 //! handles pointer input while the scroll handle keeps ownership of scrolling.
 use crate::appearance::{self, theme};
 use amplefile_desktop::ui::tokens::{
-    SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_NEAR, SCROLLBAR_WIDTH,
+    SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_NEAR, SCROLLBAR_WIDTH, SPACE_1,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -46,7 +46,7 @@ pub(crate) fn scroll_pane(
 
 /// Paint over the ends that have more content, without intercepting input.
 /// Sample the current layout during paint, including while a disclosure moves.
-fn scroll_edges(scroll: gpui::ScrollHandle, panel: gpui::Rgba) -> impl IntoElement {
+pub(crate) fn scroll_edges(scroll: gpui::ScrollHandle, panel: gpui::Rgba) -> impl IntoElement {
     use amplefile_desktop::ui::tokens;
     use gpui::{linear_color_stop, linear_gradient};
     canvas(
@@ -90,7 +90,9 @@ pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
         move |viewport, w, cx| {
             let content_height = handle.content_size().height;
             let travel = content_height - viewport.size.height;
-            if travel <= gpui::Pixels::ZERO || viewport.size.height <= SCROLLBAR_MIN_THUMB {
+            // Fractional row heights can round the contents and the viewport
+            // to adjacent device pixels even when every row fits exactly.
+            if travel < SPACE_1 || viewport.size.height <= SCROLLBAR_MIN_THUMB {
                 return None;
             }
             let track = Bounds::new(

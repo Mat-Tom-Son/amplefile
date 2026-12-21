@@ -22,6 +22,15 @@ outside-agent Skills. In existing scripts, change the command explicitly for
 work you want to do in the preview, and resolve the Connected Folder in that
 profile first. The release command `amplefile` keeps addressing the release.
 
+The [Mac distribution](native-macos.md) uses `amplefile`. Its bundled
+`Contents/bin/amplefile` links to `Contents/MacOS/amplefile-cli`. The app
+can recognize an existing `/etc/paths.d/amplefile` entry for its own
+bundle. **Add to Terminal** creates a per-user link in `~/.local/bin` if
+needed. The setup view offers guidance if that directory is missing from
+PATH. Removal applies to the matching user link only. The native app leaves
+system entries alone. The structural Mac package uses
+`amplefile-local-smoke` with its own profile.
+
 The Rust CLI reads its Connected Folder registry locally for `context` and
 `connected-folders list`. For acts it connects to the Engine over a local Unix
 socket. The Engine writes an owner-only `native-host/cli-session` token under
@@ -293,6 +302,9 @@ directory to child-process `PATH` for a harness's shell tools without editing a
 person's Terminal profile.
 
 ### Other AI agents (Settings → Command Line)
+
+For [Rust on Apple silicon](native-macos.md), see [the Rust CLI](#rust-preview).
+The administrator authorization and JXA launcher below describe Electron.
 
 Claude Code, Codex, or any agent that runs shell commands can drive AmpleFile
 through this command. **Settings → Command Line**

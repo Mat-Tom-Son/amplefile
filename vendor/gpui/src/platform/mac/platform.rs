@@ -435,7 +435,7 @@ impl MacPlatform {
                     match menu_type {
                         SystemMenuType::Services => {
                             let app: id = msg_send![APP_CLASS, sharedApplication];
-                            app.setServicesMenu_(item);
+                            app.setServicesMenu_(submenu);
                         }
                     }
 
@@ -1471,15 +1471,15 @@ extern "C" fn open_urls(this: &mut Object, _: Sel, _: id, urls: id) {
 extern "C" fn handle_menu_item(this: &mut Object, _: Sel, item: id) {
     unsafe {
         let platform = get_mac_platform(this);
+        let tag: NSInteger = msg_send![item, tag];
         let mut lock = platform.0.lock();
+        let Some(action) = lock.menu_actions.get(tag as usize) else {
+            return;
+        };
+        let action = action.boxed_clone();
         if let Some(mut callback) = lock.menu_command.take() {
-            let tag: NSInteger = msg_send![item, tag];
-            let index = tag as usize;
-            if let Some(action) = lock.menu_actions.get(index) {
-                let action = action.boxed_clone();
-                drop(lock);
-                callback(&*action);
-            }
+            drop(lock);
+            callback(&*action);
             platform.0.lock().menu_command.get_or_insert(callback);
         }
     }
@@ -1489,15 +1489,15 @@ extern "C" fn validate_menu_item(this: &mut Object, _: Sel, item: id) -> bool {
     unsafe {
         let mut result = false;
         let platform = get_mac_platform(this);
+        let tag: NSInteger = msg_send![item, tag];
         let mut lock = platform.0.lock();
+        let Some(action) = lock.menu_actions.get(tag as usize) else {
+            return false;
+        };
+        let action = action.boxed_clone();
         if let Some(mut callback) = lock.validate_menu_command.take() {
-            let tag: NSInteger = msg_send![item, tag];
-            let index = tag as usize;
-            if let Some(action) = lock.menu_actions.get(index) {
-                let action = action.boxed_clone();
-                drop(lock);
-                result = callback(action.as_ref());
-            }
+            drop(lock);
+            result = callback(action.as_ref());
             platform
                 .0
                 .lock()

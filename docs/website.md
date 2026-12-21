@@ -16,6 +16,11 @@ word in names and in the text of files, a second folder tab that keeps its
 own Icons view and search, thumbnails, and a photo's Info. The sidebar of
 every window holds Recents, the Trash, and Drives.
 
+The page shows the native file manager toolbar and describes History in
+Connected Folders. The Mac requirement comes from the same metadata as the
+native installer. The [native Mac build](native-macos.md) leaves out the
+embedded Browser pane.
+
 ## Each visitor's system
 
 The page speaks to the visitor's system. A script in the head marks it on the

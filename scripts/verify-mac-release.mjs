@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,9 +9,8 @@ import feedModule from "./mac-release-feed.cjs";
 import macUpdate from "./mac-update-metadata.cjs";
 import yaml from "js-yaml";
 import { releaseManifestFeedFailures } from "./mac-release-publication.mjs";
-import indexRuntimeFiles from "./index-runtime-files.cjs";
-
-const { isMachO } = indexRuntimeFiles;
+import { macTarget, minimum } from "./mac-native/config.mjs";
+import { verifyArchive, verifyDmgContents, verifyNativeApp, verifySignedDmg } from "./mac-native/verify.mjs";
 
 const run = promisify(execFile);
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -22,12 +21,10 @@ const arch = process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH?.trim() || (process.arch
 const releaseBuild = process.env.AMPLEFILE_MAC_RELEASE_BUILD === "1";
 const unsignedSmokeBuild = process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD === "1";
 const builderDir = join(rootDir, "out", "builder");
-const expectedProductName = unsignedSmokeBuild ? identity.macSmokeProductName : identity.productName;
-const appBundleName = `${expectedProductName}.app`;
-const executableName = expectedProductName;
-const expectedBundleId = unsignedSmokeBuild ? identity.macSmokeAppId : identity.productionAppId;
-const appPath = join(builderDir, `mac-${arch}`, appBundleName);
-const resourcesPath = join(appPath, "Contents", "Resources");
+if (releaseBuild === unsignedSmokeBuild) throw new Error("Select exactly one Mac verification mode.");
+const target = macTarget(releaseBuild ? "distribution" : "smoke", arch);
+const expectedProductName = target.name;
+const appPath = target.app;
 const artifactStem = `${identity.productName}-${version}-mac-${arch}`;
 const dmgPath = join(builderDir, `${artifactStem}.dmg`);
 const zipPath = join(builderDir, `${artifactStem}.zip`);
@@ -45,16 +42,15 @@ for (const [path, label] of [
   [zipPath, "ZIP"],
   [`${zipPath}.blockmap`, "ZIP blockmap"],
   [updatePath, "latest-mac.yml"],
-  [join(resourcesPath, "app-update.yml"), "embedded updater feed"],
   [manifestPath, "JSON release manifest"],
   [textManifestPath, "text release manifest"],
 ]) {
   if (!existsSync(path)) failures.push(`Missing ${label}: ${path}.`);
 }
 
-if (existsSync(appPath)) await verifyApplication();
+const reference = await verifyNativeApp(target);
+if (existsSync(zipPath)) await verifyArchive(zipPath, target, reference);
 if (existsSync(updatePath)) verifyUpdateManifest();
-if (existsSync(join(resourcesPath, "app-update.yml"))) verifyEmbeddedUpdateFeed();
 if (existsSync(manifestPath)) verifyReleaseManifest();
 if (existsSync(dmgPath)) await verifyDmg();
 
@@ -71,118 +67,27 @@ const checksumText = checksumPaths
 await writeFile(join(builderDir, "SHA256SUMS-mac.txt"), `${checksumText}\n`, "utf8");
 console.log(`Verified ${identity.productName} ${version} macOS ${arch} artifacts in ${builderDir}.`);
 
-async function verifyApplication() {
-  try {
-    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
-  } catch (error) {
-    failures.push(`Application code signature verification failed: ${errorMessage(error)}.`);
-  }
-
-  const bundleId = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", join(appPath, "Contents", "Info.plist")]);
-  const bundleName = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleName", join(appPath, "Contents", "Info.plist")]);
-  const bundleVersion = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", join(appPath, "Contents", "Info.plist")]);
-  const minimum = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", join(appPath, "Contents", "Info.plist")]);
-  if (minimum !== macUpdate.minimumMacVersion.macOS) failures.push(`Unexpected minimum macOS version: ${minimum || "missing"}.`);
-  const category = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSApplicationCategoryType", join(appPath, "Contents", "Info.plist")]);
-  if (bundleId !== expectedBundleId) failures.push(`Unexpected bundle identifier: ${bundleId || "missing"}.`);
-  if (bundleName !== expectedProductName) failures.push(`Unexpected bundle name: ${bundleName || "missing"}.`);
-  if (bundleVersion !== version) failures.push(`Bundle version ${bundleVersion || "missing"} does not match ${version}.`);
-  if (category !== "public.app-category.productivity") failures.push(`Unexpected macOS application category: ${category || "missing"}.`);
-
-  const executable = join(appPath, "Contents", "MacOS", executableName);
-  const architecture = await commandValue("/usr/bin/file", [executable]);
-  if (!architecture.includes(arch === "arm64" ? "arm64" : "x86_64")) failures.push(`Application executable is not ${arch}: ${architecture}.`);
-
-  try {
-    const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", appPath]);
-    const details = `${signature.stdout}\n${signature.stderr}`;
-    if (releaseBuild) {
-      if (!/Authority=Developer ID Application:/.test(details)) failures.push("Release app is not signed by a Developer ID Application identity.");
-      if (/TeamIdentifier=not set/.test(details) || !/TeamIdentifier=\S+/.test(details)) failures.push("Release app has no Apple TeamIdentifier.");
-      if (!/flags=.*\(runtime\)/.test(details)) failures.push("Release app is not signed with the hardened runtime flag.");
-      await run("/usr/bin/xcrun", ["stapler", "validate", appPath]).catch((error) => {
-        failures.push(`Notarization staple validation failed: ${errorMessage(error)}.`);
-      });
-      await run("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=4", appPath]).catch((error) => {
-        failures.push(`Gatekeeper assessment failed: ${errorMessage(error)}.`);
-      });
-    } else if (!/Signature=adhoc/.test(details)) {
-      failures.push("Unsigned smoke app does not have the expected ad hoc signature.");
-    }
-  } catch (error) {
-    failures.push(`Could not inspect application signature: ${errorMessage(error)}.`);
-  }
-  await verifyUnpackedNativeCode();
-}
-
-/**
- * Every Mach-O outside the archive (llama.cpp's addon, libraries, and ggml
- * backends among them; npm ships them ad hoc signed) carries the app's own
- * signature: the Developer ID under the hardened runtime in a release, an ad
- * hoc one in the structural smoke build. A file left with its npm signature
- * would fail library validation in the signed app.
- */
-async function verifyUnpackedNativeCode() {
-  const unpacked = join(resourcesPath, "app.asar.unpacked");
-  const files = [unpacked, join(resourcesPath, "engine")].filter(existsSync)
-    .flatMap(folder => readdirSync(folder, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
-    .filter((path) => isMachO(path));
-  if (!files.some((path) => path.endsWith("llama-addon.node"))) failures.push("No llama.cpp addon was found among the unpacked native files.");
-  const appTeam = releaseBuild ? (await run("/usr/bin/codesign", ["--display", "--verbose=4", appPath]).then((result) => `${result.stdout}\n${result.stderr}`.match(/TeamIdentifier=(\S+)/)?.[1], () => undefined)) : undefined;
-  for (const file of files) {
-    const name = file.slice(resourcesPath.length + 1);
-    try {
-      await run("/usr/bin/codesign", ["--verify", "--strict", file]);
-      const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", file]);
-      const details = `${signature.stdout}\n${signature.stderr}`;
-      // The linker's own ad hoc signature, as npm ships it, means the build never signed this file.
-      if (/linker-signed/.test(details)) failures.push(`Unpacked native file still carries its linker signature, not the app's: ${name}.`);
-      if (releaseBuild) {
-        if (!/Authority=Developer ID Application:/.test(details)) failures.push(`Unpacked native file is not signed with the Developer ID: ${name}.`);
-        if (!appTeam || details.match(/TeamIdentifier=(\S+)/)?.[1] !== appTeam) failures.push(`Unpacked native file is not signed by the app's team: ${name}.`);
-        if (!/flags=.*\(runtime\)/.test(details)) failures.push(`Unpacked native file is not signed with the hardened runtime flag: ${name}.`);
-      } else if (!/Signature=adhoc/.test(details)) {
-        failures.push(`Unpacked native file in the smoke build is not ad hoc signed: ${name}.`);
-      }
-    } catch (error) {
-      failures.push(`Unpacked native file has no valid signature: ${name}: ${errorMessage(error)}.`);
-    }
-  }
-}
-
 function verifyUpdateManifest() {
   try {
     const manifest = yaml.load(readFileSync(updatePath, "utf8"));
     const archive = path => ({ url: basename(path), sha512: digest(path, "sha512", "base64"), size: lstatSync(path).size });
-    macUpdate.verifyMacUpdateMetadata(manifest, { version, zip: archive(zipPath), dmg: archive(dmgPath), releaseBuild });
+    macUpdate.verifyMacUpdateMetadata(manifest, { version, zip: archive(zipPath), dmg: archive(dmgPath), releaseBuild: true, minimum });
   } catch (error) {
     failures.push(`Could not verify latest-mac.yml: ${errorMessage(error)}`);
-  }
-}
-
-function verifyEmbeddedUpdateFeed() {
-  try {
-    const config = yaml.load(readFileSync(join(resourcesPath, "app-update.yml"), "utf8"));
-    const expected = { provider: "github", owner: feed.owner, repo: feed.repo, releaseType: "release", updaterCacheDirName: identity.updaterCacheDirectoryName };
-    for (const [key, value] of Object.entries(expected)) {
-      if (config?.[key] !== value) failures.push(`The packaged app's updater ${key} must be ${value}.`);
-    }
-  } catch (error) {
-    failures.push(`Could not verify the packaged app's updater feed: ${errorMessage(error)}`);
   }
 }
 
 function verifyReleaseManifest() {
   try {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    if (manifest.runtime !== "rust" || manifest.minimumSystemVersion !== minimum.macOS) failures.push("Wrong Mac runtime or minimum system version.");
     if (manifest.productName !== expectedProductName) failures.push(`Release manifest product name ${manifest.productName || "missing"} does not match ${expectedProductName}.`);
     if (manifest.version !== version) failures.push(`Release manifest version ${manifest.version || "missing"} does not match ${version}.`);
     if (manifest.platform !== "darwin" || manifest.arch !== arch) failures.push("Release manifest platform or architecture is incorrect.");
     if (manifest.unsignedSmokeBuild !== !releaseBuild) failures.push("Release manifest signed/unsigned mode does not match the current verification mode.");
     failures.push(...releaseManifestFeedFailures(manifest, feed));
     const artifacts = new Map((manifest.artifacts ?? []).map((artifact) => [artifact.name, artifact]));
+    if (artifacts.size !== 5 || manifest.artifacts.length !== 5) failures.push("Expected exactly five unique Mac downloads.");
     for (const path of [dmgPath, `${dmgPath}.blockmap`, zipPath, `${zipPath}.blockmap`, updatePath]) {
       if (!existsSync(path)) continue;
       const name = path.slice(builderDir.length + 1);
@@ -201,53 +106,20 @@ function verifyReleaseManifest() {
 }
 
 async function verifyDmg() {
-  let mountPoint = "";
   try {
     if (releaseBuild) {
-      const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", dmgPath]);
-      const details = `${signature.stdout}\n${signature.stderr}`;
-      if (!/Authority=Developer ID Application:/.test(details) || !/TeamIdentifier=\S+/.test(details)) {
-        failures.push("Release DMG is not signed by a Developer ID Application identity.");
-      }
-      await run("/usr/bin/codesign", ["--verify", "--strict", "--verbose=2", dmgPath]);
+      verifySignedDmg(dmgPath);
       await run("/usr/bin/xcrun", ["stapler", "validate", dmgPath]);
       await run("/usr/sbin/spctl", ["--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=4", dmgPath]);
     }
-    const attached = await run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-plist", dmgPath]);
-    mountPoint = decodeXml(attached.stdout.match(/<key>mount-point<\/key>\s*<string>([^<]+)<\/string>/)?.[1] || "");
-    if (!mountPoint) throw new Error("hdiutil did not report a mount point");
-    if (!existsSync(join(mountPoint, appBundleName))) failures.push(`DMG does not contain ${appBundleName}.`);
-    if (!existsSync(join(mountPoint, "Applications")) || !lstatSync(join(mountPoint, "Applications")).isSymbolicLink()) {
-      failures.push("DMG does not contain the Applications link.");
-    }
-    // A Retina background (dmg-background@2x.png beside the 1x file) is
-    // packed as a multi-resolution TIFF; a 1x-only background stays a PNG.
-    if (![".background.tiff", ".background.png"].some((name) => existsSync(join(mountPoint, name)))) {
-      failures.push("DMG does not contain the custom background.");
-    }
+    await verifyDmgContents(dmgPath, target, reference);
   } catch (error) {
     failures.push(`DMG inspection failed: ${errorMessage(error)}.`);
-  } finally {
-    if (mountPoint) await run("/usr/bin/hdiutil", ["detach", mountPoint]).catch(() => undefined);
-  }
-}
-
-async function commandValue(command, args) {
-  try {
-    const result = await run(command, args);
-    return result.stdout.trim();
-  } catch (error) {
-    failures.push(`${command} failed: ${errorMessage(error)}.`);
-    return "";
   }
 }
 
 function digest(path, algorithm, encoding) {
   return createHash(algorithm).update(readFileSync(path)).digest(encoding);
-}
-
-function decodeXml(value) {
-  return value.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
 }
 
 function errorMessage(error) {

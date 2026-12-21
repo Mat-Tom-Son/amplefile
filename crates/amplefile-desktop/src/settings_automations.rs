@@ -442,7 +442,8 @@ impl Settings {
                     title,
                     open,
                     cx.listener(move |s, _, _, cx| s.expand_automation_run(&id, cx)),
-                );
+                )
+                .reveal_in(&self.navigation.body);
                 history = history.child(disclosure.when(open, |disclosure| {
                     disclosure.body(
                         col().gap(SPACE_8).children(

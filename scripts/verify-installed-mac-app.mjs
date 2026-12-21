@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
+import { macTarget } from "./mac-native/config.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 loadLocalReleaseEnvironment();
@@ -42,7 +43,8 @@ for (const [key, value] of Object.entries(expectedUpdateConfig)) {
   }
 }
 
-for (const relativePath of [`Contents/bin/${identity.cliCommand}`, `Contents/bin/${identity.cliCommand}-cli.jxa.js`]) {
+const native = existsSync(join(appPath, "Contents/Resources/input-manifest.json"));
+for (const relativePath of [`Contents/bin/${identity.cliCommand}`, native ? "Contents/MacOS/amplefile-cli" : `Contents/bin/${identity.cliCommand}-cli.jxa.js`]) {
   if (!existsSync(join(appPath, relativePath))) throw new Error(`Installed ${identity.productName} is missing ${relativePath}.`);
 }
 
@@ -54,13 +56,26 @@ if (!signature.includes("Authority=Developer ID Application:") || !signature.inc
 run("xcrun", ["stapler", "validate", appPath], `Installed ${identity.productName} notarization ticket validation failed`);
 run("spctl", ["--assess", "--type", "execute", "--verbose=2", appPath], `Gatekeeper rejected installed ${identity.productName}`);
 
+if (native) {
+  const { verifyNativeApp } = await import("./mac-native/verify.mjs");
+  // Verification on a customer's Mac needs only the public signing team and
+  // the Gatekeeper-approved leaf identity, never a local signing key.
+  const signer = signature.match(/^Authority=(Developer ID Application: .+)$/m)?.[1];
+  if (!signer?.endsWith(`(${expectedTeamId})`)) throw new Error("The installed app has a different Developer ID.");
+  await verifyNativeApp(macTarget("distribution"), appPath, {
+    expectedVersion, signer: { team: expectedTeamId, signer },
+  });
+}
+
 console.log(`Installed ${identity.productName} ${installedVersion} verified at ${appPath}.`);
 console.log(`Updater feed: ${expectedOwner}/${expectedRepo}; Team ID: ${expectedTeamId}.`);
 console.log("No Keychain secret data was requested.");
 
 function readSimpleYaml(path) {
   const values = {};
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+  const source = readFileSync(path, "utf8");
+  if (source.trimStart().startsWith("{")) return JSON.parse(source);
+  for (const line of source.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Za-z][A-Za-z0-9]*):\s*(.*?)\s*$/);
     if (match) values[match[1]] = match[2].replace(/^['"]|['"]$/g, "");
   }

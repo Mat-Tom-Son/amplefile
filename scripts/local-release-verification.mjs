@@ -11,6 +11,7 @@ export const LOCAL_VERIFICATION_STAGES = Object.freeze([
   { id: "check", args: ["run", "check"] },
   { id: "test", args: ["test"] },
   { id: "desktop", args: ["run", "desktop:prepare"] },
+  { id: "native", args: ["run", "desktop:check:native:mac"] },
 ]);
 
 export function localVerificationPaths(rootDir) {
@@ -57,7 +58,17 @@ export async function readToolchain(rootDir) {
   const browser = process.env.AMPLEFILE_CSS_BROWSER || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   await access(browser, constants.X_OK).catch(() => { throw new Error("Real CSS tests require Chrome. Install Chrome or set AMPLEFILE_CSS_BROWSER to a Chromium executable."); });
   execFileSync(browser, ["--version"], { env, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "pipe"] });
-  return { npmVersion, npmCli, nodePath: process.execPath, browser };
+  const identify = (command, ...args) => execFileSync(command, args, {
+    cwd: rootDir, env, timeout: 30_000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+  const native = {
+    rustc: identify("rustc", "--version", "--verbose"),
+    cargo: identify("cargo", "--version"),
+    cmake: identify("cmake", "--version"),
+    xcode: identify("/usr/bin/xcodebuild", "-version"),
+    sdk: identify("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-build-version"),
+  };
+  return { npmVersion, npmCli, nodePath: process.execPath, browser, native };
 }
 
 export async function readVerificationSource(rootDir) {

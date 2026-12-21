@@ -17,6 +17,8 @@ pub mod appimage;
 #[cfg(target_os = "linux")]
 pub mod installed_update;
 #[cfg(target_os = "macos")]
+pub mod mac_update;
+#[cfg(target_os = "macos")]
 pub mod open_with;
 #[cfg(target_os = "linux")]
 pub mod portal_file;
@@ -254,8 +256,6 @@ pub mod linux_power;
 #[cfg(target_os = "linux")]
 mod window_buttons;
 pub use appearance_device::DeviceAppearance;
-#[cfg(target_os = "macos")]
-pub use appearance_device::device_appearance;
 #[cfg(target_os = "linux")]
 pub use appearance_device::{kde_window_buttons, watch_device_appearance};
 #[cfg(target_os = "linux")]

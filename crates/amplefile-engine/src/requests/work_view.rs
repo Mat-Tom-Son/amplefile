@@ -84,6 +84,10 @@ pub struct WorkerChatActivity {
     pub question: bool,
     #[serde(default)]
     pub running: bool,
+    /// Live turn identities for the desktop's restart review. A second
+    /// request can start in the same Chat while its warning is on screen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_tasks: Vec<Uuid>,
     #[serde(default)]
     pub live_question: bool,
     pub replied_at: Option<String>,
@@ -97,6 +101,7 @@ impl WorkerChatActivity {
             working: false,
             question: false,
             running: false,
+            live_tasks: Vec::new(),
             live_question: false,
             replied_at: None,
         }
@@ -458,6 +463,7 @@ impl Engine {
                     .or_insert_with(|| WorkerChatActivity::new(folder, chat));
                 status.working = true;
                 status.running = true;
+                status.live_tasks.push(active.record.request.id);
                 let live_question =
                     active.record.interaction.is_some() || active.record.native_question.is_some();
                 status.question |=

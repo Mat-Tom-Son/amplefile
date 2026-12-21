@@ -97,18 +97,16 @@ impl FileManager {
         pane: &gpui::ScrollHandle,
         window: &mut Window,
         cx: &mut App,
-    ) -> (Div, FolderHeader) {
+    ) -> (Div, FolderHeader, Pixels) {
+        let ui = crate::appearance::ui();
+        let full = (FolderHeader::FULL, ui.metrics.tile());
         let state = window
-            .use_keyed_state("info-folder-header", cx, |_, _| {
-                Rc::new(std::cell::Cell::new(FolderHeader::FULL))
+            .use_keyed_state("info-folder-header", cx, move |_, _| {
+                Rc::new(std::cell::Cell::new(full))
             })
             .read(cx)
             .clone();
-        let layout = if connected {
-            state.get()
-        } else {
-            FolderHeader::FULL
-        };
+        let (layout, tile_height) = if connected { state.get() } else { full };
         let style = self
             .nav
             .folder
@@ -116,7 +114,6 @@ impl FileManager {
             .filter(|_| connected)
             .and_then(|f| self.sidebar.styles.get(&f.id));
         let name = self.nav.place_name();
-        let ui = crate::appearance::ui();
         let title = ui
             .hinted_label("folder-heading-label", name.clone(), tokens::Text::Title)
             .font_weight(FontWeight::SEMIBOLD)
@@ -143,7 +140,7 @@ impl FileManager {
             )
         };
         if !connected {
-            return (header, layout);
+            return (header, layout, tile_height);
         }
         let has_section = !self.inspector.folder_panel.templates.is_empty();
         let pane = pane.clone();
@@ -151,13 +148,17 @@ impl FileManager {
             let Some(page) = pane.bounds_for_item(0) else {
                 return;
             };
-            let next = layout.fit(pane.bounds().size.height, page.size.height, has_section);
+            let viewport = pane.bounds().size.height;
+            let next = (
+                layout.fit(viewport, page.size.height, has_section),
+                FolderHeader::tile_height(viewport, ui.metrics, has_section),
+            );
             if state.replace(next) != next {
                 let view = w.current_view();
                 w.on_next_frame(move |_, cx| cx.notify(view));
             }
         });
-        (header, layout)
+        (header, layout, tile_height)
     }
 
     pub(super) fn automation_read_notice(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
@@ -964,6 +965,7 @@ impl FileManager {
 
     pub(super) fn smart_search_tile(
         &self,
+        height: Pixels,
         scroll: &semantics::FocusScroll,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -983,7 +985,9 @@ impl FileManager {
             .leading(phase.mark("info-search-ring"))
             .fill_row()
             .tooltip(phase.tile())
-            .build();
+            .build()
+            .into_element()
+            .min_h(height);
         Description::new("smart-search", Role::Button, label)
             .reveal_in(scroll)
             .press(

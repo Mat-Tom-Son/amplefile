@@ -109,7 +109,7 @@ other surface.
   starting at the section headings' inset. It opens Settings. No rule is
   drawn above the foot.
 - **AI agent app updates** appear in the sidebar foot. When several updates
-  are available, expand **Updates** to see each app. Running updates and
+  are available, expand **AI Updates** to see each app. Running updates and
   failures stay visible. **Update Claude Code**, for example, runs
   the update in place. The row shows progress, offers **Try Again** after a
   failure, and leaves when the update finishes. The × that appears on hover
@@ -117,23 +117,34 @@ other surface.
   Settings still offers the update. The sidebar asks the AI agent apps for
   new versions shortly after launch and every 30 minutes.
 - **AmpleFile’s update** sits directly above Settings, below the AI agent app
-  updates. Its button shows one of these:
-  - **Update Available** with the version. A click downloads the update, and
-    AmpleFile then restarts into it on its own.
+  updates. The native Mac row has a download, restart or warning icon.
+  - **Update AmpleFile** downloads and checks the ZIP. A wide sidebar also
+    shows the version. **Restart to Update** requires a separate confirmation.
+    The Electron release labels the offer **Update Available** and combines
+    download and restart in one confirmation.
   - **Downloading** with its progress. A click opens Settings → About.
-  - **Restart to Update**. A click installs it now.
-  - **Restarting to Update** while AmpleFile quits.
+  - **Restart to Update** asks before installation.
+  - **Installing…** while the native Mac installer verifies the replacement.
+    The Electron release shows **Restarting to Update** while quitting.
   - A quiet **Update Failed** when a download, staging step, or install
     failed. A click opens Settings → About, which has the detail and
-    **Retry**.
+    **Try Again**.
 
   A click either uses the same updater action as Settings → About's update
   button or opens About. Before any update that ends in a restart, from
   either place, AmpleFile asks **Restart AmpleFile to Update?**. The question
   names the Worker Chats that are working, with their Connected Folders, and
-  says when the AmpleFile Agent is working. It says that restarting stops
+  says when the AmpleFile Agent is working. Rust also lists any running
+  Automations. It says that restarting stops
   that work, which is not run again, and that queued messages are dropped.
-  Cancel does nothing.
+  Cancel leaves the app and the running work alone. On Mac, the native app
+  shows one restart prompt across all windows. It checks on confirmation
+  and again after the installer prepares the update. A new turn, even in
+  the same Chat, or a new Automation run brings up the revised warning.
+  Quitting before the first confirmation discards the download. After
+  preparation the update installs on quit. Cancel at a revised warning
+  keeps the app open. A failed transfer
+  or installation stays visible in the sidebar and opens About for details.
 
   On Fedora, DNF installs the update. An enrolled RPM shows **Restart to
   Update** after the running package has been replaced. About explains that
@@ -145,7 +156,7 @@ other surface.
   About, and retrying it only checks again. During a check the indicator
   keeps what it showed before. A screen reader hears when an update becomes
   available, becomes ready, or fails. At the sidebar's narrowest the label
-  shortens (Update, Restart, Restarting, Failed). While AmpleFile is up to
+  shortens (App Update, Restart, Installing, Failed). While AmpleFile is up to
   date or has no updater, its own row is hidden. **AmpleFile >
   Check for Updates…** and Settings → About are where to check. If About cannot read the updater’s status, **Try Again** reads it again.
 - **Nested Connected Folders:** a Connected Folder registered inside another
@@ -832,6 +843,15 @@ end. **Load Earlier Messages** reads the preceding page
 
 ### Windows
 
+In the native Mac window, **File → Close Window** (⇧⌘W) saves the window’s
+folder tabs and drafts before closing it. **File → Close Tab** (⌘W) closes
+one tab. Closing the last file window leaves accepted work running.
+**Window** lists open windows and offers **Minimize**, **Zoom** and
+**Bring All to Front**. **View → Zoom In**, **Zoom Out** and **Actual
+Size** scale the contents of the file windows together. The AmpleFile
+Agent keeps its own size. **Edit** applies to the focused text field or
+file list. In a native Open or Save dialog, macOS handles text editing.
+
 AmpleFile can show several file manager windows at once. **File → New
 Window** (⌘N) opens another window at the folder the front
 window shows, or at the home folder, a step down and to the right of it, so
@@ -975,7 +995,12 @@ retrying transient failures and shows the Worker as idle; only a successful
 read for the same conversation and turn replaces the preview.
 
 The message box in Info keeps its draft and staged file references with the
-tab and folder where they were entered, until a Chat takes the message.
+tab, Connected Folder identity and folder path where they were entered. The
+native window saves these privately on this computer. Closing and reopening
+the last window or quitting and reopening AmpleFile restores them, including
+independent drafts in two tabs showing the same folder. Sending clears the
+folder draft once its Chat takes the message. Restoring a draft never sends
+it. Closing a single tab among several discards that tab's folder drafts.
 A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
 
 A Chat is **Active** or **Archived**. An archived Chat opens for reading

@@ -223,6 +223,8 @@ impl FileManager {
         updates::Updates::observe(&self.state, cx);
         #[cfg(target_os = "linux")]
         crate::installed_updates::InstalledUpdate::observe(cx);
+        #[cfg(target_os = "macos")]
+        crate::mac_updates::Updates::observe(cx);
     }
 
     pub(super) fn sidebar_layout(&self, cx: &App) -> layout::SidebarLayoutData {
@@ -1159,23 +1161,13 @@ impl FileManager {
                     .px(tokens::SIDEBAR_INSET)
                     .pt(tokens::SPACE_6)
                     .pb(tokens::SPACE_12)
-                    .child(
-                        column()
-                            .id("sidebar-updates")
-                            // Show the disclosure and three complete rows even
-                            // with large text in the shortest supported window.
-                            .max_h(
-                                (window.viewport_size().height * 0.36)
-                                    .max(ui.metrics.nav_row() * 4.),
-                            )
-                            .overflow_y_scroll()
-                            .child(updates::footer(
-                                f32::from(sidebar_width),
-                                &mut self.sidebar.updates,
-                                window,
-                                cx,
-                            )),
-                    )
+                    .child(updates::footer(
+                        f32::from(sidebar_width),
+                        &mut self.sidebar.updates,
+                        self.focus.clone(),
+                        window,
+                        cx,
+                    ))
                     .child(
                         Description::new("sidebar-settings", Role::Button, "Settings")
                             .press(

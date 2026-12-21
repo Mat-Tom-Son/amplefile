@@ -1,3 +1,5 @@
+import { buildNativeApp } from "./mac-native/build.mjs";
+import { macTarget } from "./mac-native/config.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -14,10 +16,10 @@ const arch = readOption("--arch") || (process.arch === "x64" ? "x64" : "arm64");
 const outputDirectory = "out/mac-rc";
 const packageDirectory = `${outputDirectory}/mac-${arch}`;
 const appPath = `${packageDirectory}/${identity.productName}.app`;
-const builderCli = join(rootDir, "node_modules", "electron-builder", "out", "cli", "cli.js");
+
 
 if (process.platform !== "darwin") throw new Error(`${identity.productName} macOS candidates must be built on a Mac host.`);
-if (arch !== "arm64" && arch !== "x64") throw new Error(`Unsupported macOS architecture: ${arch}.`);
+macTarget("candidate", arch);
 assertReleaseCredentials();
 
 const envPatch = {
@@ -30,25 +32,9 @@ const envPatch = {
 };
 
 await withReleaseVerificationLock(rootDir, "interactive candidate build", async () => {
-  await timedStage("prepare", () => runNpmScript("desktop:prepare", envPatch));
+  await timedStage("prepare", () => runNpmScript("desktop:index-model", envPatch));
   await rm(join(rootDir, outputDirectory), { recursive: true, force: true });
-  await timedStage("package + sign + app notarization", () => run(process.execPath, [
-    builderCli,
-    "--config",
-    "electron-builder.desktop.cjs",
-    "--mac",
-    `--${arch}`,
-    "--dir",
-    "--publish",
-    "never",
-  ], envPatch));
-  await timedStage("packaged asset verification", () => run(process.execPath, [
-    join(rootDir, "scripts", "verify-packaged-app-assets.mjs"),
-    "--platform",
-    "darwin",
-    "--package-dir",
-    packageDirectory,
-  ], envPatch));
+  await timedStage("native package + signing + app notarization", () => buildNativeApp("candidate", arch));
   await timedStage("signed candidate verification", () => run(process.execPath, [
     join(rootDir, "scripts", "verify-mac-release-candidate.mjs"),
     "--app",
@@ -69,7 +55,7 @@ function assertReleaseCredentials() {
   const hasAppleId = every("APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID");
   const hasKeychainProfile = Boolean(value(process.env.APPLE_KEYCHAIN_PROFILE));
   if (!hasApiKey && !hasAppleId && !hasKeychainProfile) {
-    throw new Error("Configure one complete electron-builder notarization credential set before a signed candidate build.");
+    throw new Error("Configure one complete notarization credential set before a signed candidate build.");
   }
 }
 

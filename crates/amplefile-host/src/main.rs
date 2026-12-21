@@ -26,6 +26,42 @@ fn main() -> ExitCode {
     }
     let mut args = env::args_os().skip(1);
     let flag = args.next();
+    #[cfg(target_os = "macos")]
+    if flag.as_deref() == Some(std::ffi::OsStr::new("--verify-mac-archive")) && args.len() == 2 {
+        let file = PathBuf::from(args.next().unwrap());
+        let minimum = args.next().unwrap();
+        return match amplefile_platform::mac_update::verify_packaged_archive(
+            &file,
+            &minimum.to_string_lossy(),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("The Mac updater cannot read this archive: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    #[cfg(target_os = "macos")]
+    if flag.as_deref() == Some(std::ffi::OsStr::new("--verify-mac-package")) && args.len() == 0 {
+        return match amplefile_engine::verify_mac_installation() {
+            Ok(()) => {
+                use amplefile_core::identity;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "appId": identity::APP_ID, "profile": identity::PROFILE,
+                        "command": identity::CLI_COMMAND, "version": identity::VERSION,
+                        "channel": identity::MAC_BUILD, "team": identity::MAC_TEAM_ID,
+                    })
+                );
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Mac package check failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     #[cfg(target_os = "linux")]
     if flag.as_deref() == Some(std::ffi::OsStr::new("--linux-computer-helper")) && args.len() == 0 {
         return match amplefile_engine::run_linux_helper() {

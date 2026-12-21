@@ -56,6 +56,7 @@ PATCHES = (
     "patches/36-tooltip-scroll.patch",
     "patches/mac-37-popup-animation.patch",
     "patches/mac-38-idle-display-link.patch",
+    "patches/mac-39-application-menus.patch",
 )
 
 

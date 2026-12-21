@@ -102,7 +102,8 @@ pub(super) fn platform(_window: &Window) -> (Option<Adapter>, async_channel::Rec
             .map(|h| h.as_raw())
         {
             Some(RawWindowHandle::AppKit(h)) => {
-                // GPUI owns this NSView for the lifetime of its window.
+                // SAFETY: We are on AppKit's main thread. GPUI owns this
+                // NSView for the lifetime of the window that holds the adapter.
                 Some(unsafe { Adapter::new(h.ns_view.as_ptr(), events.clone(), events) })
             }
             _ => None,

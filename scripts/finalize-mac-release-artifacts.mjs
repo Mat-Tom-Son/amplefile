@@ -6,6 +6,8 @@ import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import macUpdate from "./mac-update-metadata.cjs";
+import { macTarget, signing } from "./mac-native/config.mjs";
+import { verifyDmgContents, verifyNativeApp, verifySignedDmg } from "./mac-native/verify.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 loadLocalReleaseEnvironment();
@@ -23,10 +25,16 @@ if (!version || !existsSync(dmgPath) || !existsSync(latestPath)) {
   throw new Error(`The ${productIdentity.productName} DMG or latest-mac.yml is missing. Run the macOS release builder first.`);
 }
 
+// Both package modes have the same artifact names. Check what is inside
+// before signing or submitting anything, including during a resume.
+const target = macTarget("distribution", arch);
+await verifyDmgContents(dmgPath, target, await verifyNativeApp(target));
 if (isFinalizedDmg()) {
+  verifySignedDmg(dmgPath);
   console.log(`${productIdentity.productName} DMG is already Developer ID-signed, notarized, and accepted by Gatekeeper.`);
 } else {
   signDmg();
+  verifySignedDmg(dmgPath);
   notarizeDmg();
   run("xcrun", ["stapler", "staple", dmgPath], `Could not staple the notarization ticket to the ${productIdentity.productName} DMG`);
   verifyDmg();
@@ -35,9 +43,8 @@ await refreshUpdateMetadata();
 console.log(`Finalized signed and notarized ${productIdentity.productName} ${version} macOS ${arch} installer metadata.`);
 
 function signDmg() {
-  const identity = stringValue(process.env.AMPLEFILE_MAC_SIGN_IDENTITY || process.env.CSC_NAME);
-  if (!identity) throw new Error("AMPLEFILE_MAC_SIGN_IDENTITY is required to sign the release DMG.");
-  run("codesign", ["--force", "--timestamp", "--sign", identity, dmgPath], `Could not Developer ID-sign the ${productIdentity.productName} DMG`);
+  const { signer } = signing("distribution");
+  run("/usr/bin/codesign", ["--force", "--timestamp", "--sign", signer, dmgPath], `Could not Developer ID-sign the ${productIdentity.productName} DMG`);
 }
 
 function notarizeDmg() {
@@ -73,7 +80,7 @@ function notarizeDmg() {
 }
 
 function verifyDmg() {
-  run("codesign", ["--verify", "--strict", "--verbose=2", dmgPath], `${productIdentity.productName} DMG signature verification failed`);
+  verifySignedDmg(dmgPath);
   run("xcrun", ["stapler", "validate", dmgPath], `The ${productIdentity.productName} DMG does not contain a valid stapled notarization ticket`);
   run(
     "spctl",
@@ -104,7 +111,7 @@ async function refreshUpdateMetadata() {
   const { buildBlockMap } = require("app-builder-lib/out/targets/blockmap/blockmap.js");
   const updateInfo = await buildBlockMap(dmgPath, "gzip", blockmapPath);
   const latest = yaml.load(readFileSync(latestPath, "utf8"), { schema: yaml.JSON_SCHEMA });
-  macUpdate.finalizeMacUpdateMetadata(latest, basename(dmgPath), updateInfo);
+  macUpdate.finalizeMacUpdateMetadata(latest, basename(dmgPath), updateInfo, macUpdate.nativeMinimumMacVersion);
   writeFileSync(latestPath, yaml.dump(latest, { lineWidth: -1, schema: yaml.JSON_SCHEMA }), "utf8");
 
   if (statSync(dmgPath).size !== updateInfo.size) {

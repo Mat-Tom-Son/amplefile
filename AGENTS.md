@@ -13,7 +13,7 @@ AmpleFile is a local-first file manager for ordinary folders. A **Connected Fold
 
 Linux distribution builds replace the Electron package and use the released AmpleFile identity and profile. Local development uses **AmpleFile Rust Development**, app ID `com.amplefile.desktop.rust-development`, and the separate `amplefile-native` command and Skill. Always use disposable profiles and ordinary test folders. The Linux behavior reference is `linux-0.4.1`. The in-app Browser pane is deferred.
 
-The TypeScript and Electron directories supply the release reference and legacy development lanes. Cargo builds and verifies the Rust application. The npm checks and the macOS signed release lanes apply to the Electron source. Follow the [macOS release runbook](docs/macos-release.md) when working on that release lane.
+The TypeScript and Electron directories supply the reference and legacy development commands. Mac packaging builds [the Rust application](docs/native-macos.md). The release check runs the npm reference checks plus `npm run desktop:check:native:mac`. Follow the [macOS release runbook](docs/macos-release.md) for signing, notarization and the guarded publisher. Keep Local Smoke, the installed app and published versions separate.
 
 ## Product rails
 

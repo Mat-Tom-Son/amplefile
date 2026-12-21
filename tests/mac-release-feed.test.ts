@@ -21,6 +21,11 @@ const source = macReleaseRepository(identity);
 
 test("the Mac feed and the publication target are the source repository", () => {
   assert.equal(source.slug, sourceSlug);
+  assert.equal(identity.macUpdateFeedStage, "source-repository");
+  for (const macUpdateFeedStage of ["bridge", "legacy", "", undefined]) {
+    assert.throws(() => macReleaseRepository({ ...identity, macUpdateFeedStage }), /feed stage/);
+  }
+  assert.throws(() => macReleaseRepository({ ...identity, sourceRepositoryName: "amplefile-mac-releases" }), /feed stage/);
   assert.throws(() => macReleaseRepository({ sourceRepositoryOwner: "Mat-Tom-Son", sourceRepositoryName: "bad repo" }), /Invalid GitHub repository/);
 });
 

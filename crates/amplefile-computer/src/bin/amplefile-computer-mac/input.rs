@@ -309,7 +309,7 @@ fn position(frame: Frame, look: &Look, target: &Value) -> io::Result<CGPoint> {
     if let Some(id) = target["ref"].as_str() {
         let node = check_node(look, id)?;
         let rect = window_bounds(&node.object)
-            .and_then(|r| frame.to_pixels(&r))
+            .and_then(|r| frame.pixel_bounds(&r))
             .ok_or_else(|| unavailable("The control is no longer visible."))?;
         for (axis, span) in [("x", "w"), ("y", "h")] {
             let center = rect[axis].as_f64().unwrap_or_default()
@@ -387,9 +387,9 @@ pub(super) fn run(look: &mut Look, p: &Value, active: &dyn Fn() -> bool) -> io::
                     .frame
                     .ok_or_else(|| unavailable("Use visual mode to obtain image coordinates."))?;
                 frame.verify(&look.root.bounds()?)?;
-                // SAFETY: Check physical buttons without reading any event contents.
                 if [Button::Left, Button::Right, Button::Center]
                     .into_iter()
+                    // SAFETY: These Quartz enums name valid buttons and a live input source.
                     .any(|b| unsafe { CGEventSourceButtonState(Source::HIDSystemState, b) })
                 {
                     return Err(unavailable(

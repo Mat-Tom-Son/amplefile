@@ -75,14 +75,18 @@ fn verify(app: &Path, hash: &str) -> io::Result<()> {
             "The Mac Computer Control helper does not match this installation.",
         ));
     }
-    // Pin the helper to the same development identity as local_macos. Never
-    // take the expected signing identifier from the bundle under inspection.
-    let id = crate::mac_identity()["appId"]
-        .as_str()
-        .ok_or_else(|| err("Missing Mac app ID."))?;
+    // Neither the bundle nor the manifest under inspection can choose the
+    // signing requirement. Production also checks the Developer ID team.
+    use crate::identity::{APP_ID, MAC_PRODUCTION, MAC_TEAM_ID};
+    let mut requirement = format!("-R=identifier \"{APP_ID}.computer\"");
+    if MAC_PRODUCTION {
+        requirement.push_str(&format!(
+            " and anchor apple generic and certificate leaf[subject.OU] = \"{MAC_TEAM_ID}\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+        ));
+    }
     if !Command::new("/usr/bin/codesign")
         .args(["--verify", "--strict"])
-        .arg(format!("-R=identifier \"{id}.computer\""))
+        .arg(requirement)
         .arg(app)
         .output()?
         .status
@@ -100,6 +104,21 @@ fn private_dir(parent: &Path) -> io::Result<TempDir> {
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)
 }
+/// Run the normal materialization and reuse paths without launching a helper
+/// or opening a real profile. The verifier never requests OS permissions.
+pub fn verify_mac_installation() -> io::Result<()> {
+    if std::env::var_os("AMPLEFILE_MAC_COMPUTER_HELPER").is_some() {
+        return Err(err("The installer probe requires the bundled helper."));
+    }
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().canonicalize()?;
+    let first = install(&root)?;
+    if !first.starts_with(&root) || install(&root)? != first {
+        return Err(err("Could not reuse the verified standalone Computer app."));
+    }
+    Ok(())
+}
+
 fn install(profile: &Path) -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?.canonicalize()?;
     let contents = exe
@@ -111,7 +130,11 @@ fn install(profile: &Path) -> io::Result<PathBuf> {
         })
         .ok_or_else(|| err("Open the installed AmpleFile app to use Computer Control."))?;
     let folder = contents.join("Resources/computer-helper");
-    let source = folder.join("AmpleFile Computer.app");
+    let source = if crate::identity::MAC_PACKAGED {
+        contents.join("Helpers/AmpleFile Computer.app")
+    } else {
+        folder.join("AmpleFile Computer.app")
+    };
     let m: Value = serde_json::from_reader(regular(&folder.join("manifest.json"), 16384)?)?;
     let hash = m["binarySha256"]
         .as_str()

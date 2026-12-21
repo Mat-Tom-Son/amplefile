@@ -512,6 +512,11 @@ fn agent_act_lane_refuses_deleting_a_chat_waiting_for_a_person() -> io::Result<(
         model: Some("fixture/chat-fixture".into()),
         prompt: "fixture waiting".into(),
     })?;
+    assert!(
+        host.worker_chat_activity()?
+            .iter()
+            .any(|activity| { activity.chat == chat && activity.live_tasks == [turn.request.id] })
+    );
     host.conversation(
         Uuid::new_v4(),
         None,
@@ -539,6 +544,7 @@ fn agent_act_lane_refuses_deleting_a_chat_waiting_for_a_person() -> io::Result<(
                 activity.chat == chat
                     && activity.question
                     && !activity.running
+                    && activity.live_tasks.is_empty()
                     && !activity.live_question
             })
     })?;

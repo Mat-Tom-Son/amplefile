@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import feedModule from "../scripts/mac-release-feed.cjs";
+import updateMetadata from "../scripts/mac-update-metadata.cjs";
 import { newestLinuxPreview } from "./linux-preview.mjs";
 import { MN_CSS, mnMarkup } from "./manila.mjs";
 import * as VIEWS from "./views.mjs";
@@ -109,7 +110,7 @@ const shot = (_name, cls, inner, extra = "") => `<div class="shot ${cls}${/\bnof
 const macBtn = (cls) => `<a class="${cls} mac" href="${DL}" ${ext} data-dl="mac" aria-label="Download for Mac" title="Download for Mac">${APPLE}<span>Mac</span></a>`;
 const winBtn = (cls) => `<a class="${cls} win" href="${WIN}" ${ext} data-dl="windows" aria-label="Download for Windows" title="Download for Windows">${WINDOWS}<span>Windows</span></a>`;
 const linuxBtn = (cls) => `<a class="${cls} linux" href="${LINUX_REL}" ${ext} data-dl="linux" aria-label="Linux Preview" title="Linux Preview">${LINUX}<span>Linux</span></a>`;
-const PAGE = mnMarkup({ shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views: VIEWS });
+const PAGE = mnMarkup({ macMinimum: updateMetadata.nativeMinimumMacVersion.macOS, shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views: VIEWS });
 
 // ---------- Script ----------
 

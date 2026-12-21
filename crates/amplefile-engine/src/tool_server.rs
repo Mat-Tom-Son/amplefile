@@ -483,7 +483,9 @@ impl ToolServer {
             .host
             .parent()
             .ok_or_else(|| invalid("Missing product CLI directory."))?;
-        let cli = dir.join("amplefile").canonicalize()?;
+        let cli = dir
+            .join(amplefile_core::identity::CLI_EXECUTABLE)
+            .canonicalize()?;
         if cli.parent() != Some(dir) {
             return Err(invalid("Missing product CLI directory.").into());
         }

@@ -4,9 +4,11 @@ use std::{env, fs, io, path::{Path, PathBuf}, process::Command};
 #[path = "reader-models.rs"]
 mod reader_models;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub fn generate() -> Result<(), Box<dyn std::error::Error>> {
     const RELEASE_TAG: &str = "AMPLEFILE_LINUX_RELEASE_TAG";
     println!("cargo:rerun-if-env-changed={RELEASE_TAG}");
+    println!("cargo:rerun-if-env-changed=AMPLEFILE_MAC_BUILD");
+    println!("cargo:rerun-if-env-changed=AMPLEFILE_MAC_TEAM_ID");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../..");
     if env::var_os("CARGO_FEATURE_DOCUMENT_READER").is_some() {
         reader_models::verify(&root)?;
@@ -61,7 +63,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let released = rpm_release.is_some();
-    let (profile, package, id, desktop_stem, cli, protocol) = if released {
+    // The Mac release is checked and built before tagging. Its version comes
+    // from the same source as the installer and both update manifests.
+    let channel = match env::var("AMPLEFILE_MAC_BUILD") {
+        Err(env::VarError::NotPresent) => "development".to_owned(),
+        other => other?,
+    };
+    let mac_production = matches!(channel.as_str(), "candidate" | "distribution");
+    let mac_smoke = channel == "smoke";
+    let mac_packaged = mac_production || mac_smoke;
+    if channel != "development" && !mac_packaged {
+        return Err("Unknown AMPLEFILE_MAC_BUILD. Use smoke, candidate or distribution.".into());
+    }
+    let version = if mac_packaged {
+        if released || env::var("CARGO_CFG_TARGET_OS")? != "macos"
+            || env::var("CARGO_CFG_TARGET_ARCH")? != "aarch64" || env::var("PROFILE")? != "release" {
+            return Err("Mac packages require an Apple-silicon release build.".into());
+        }
+        let value = field(&read("package.json")?, "version")?;
+        if value.split('.').count() != 3 || !value.split('.').all(|v| number(v).is_some()) {
+            return Err("The Mac package version must be X.Y.Z.".into());
+        }
+        value
+    } else { version };
+    let team = if mac_production {
+        let team = env::var("AMPLEFILE_MAC_TEAM_ID")?;
+        if team.len() != 10 || !team.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
+            return Err("A Mac candidate requires the signing team ID.".into());
+        }
+        team
+    } else { String::new() };
+    let smoke_profile = field(&release, "macSmokeProductName")?;
+    let smoke_id = field(&release, "macSmokeAppId")?;
+    let smoke_cli = format!("{release_cli}-local-smoke");
+    let smoke_package = format!("{release_package}-local-smoke");
+    if smoke_id == release_app_id || smoke_profile == product || smoke_profile == dev_profile {
+        return Err("The Mac smoke app needs a separate identity and profile.".into());
+    }
+    let (profile, package, id, desktop_stem, cli, protocol) = if mac_smoke {
+        (&smoke_profile, &smoke_package, &smoke_id, &smoke_id, &smoke_cli, &smoke_package)
+    } else if released || mac_production {
         (
             &product,
             &release_package,
@@ -94,6 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("DEVELOPMENT_PACKAGE", dev_package.clone()),
         ("VERSION", version),
         ("APP_ID", id.clone()),
+        ("PRODUCTION_APP_ID", release_app_id.clone()),
         ("WINDOW_APP_ID", desktop_stem.clone()),
         ("DESKTOP_ENTRY", format!("{desktop_stem}.desktop")),
         ("DESKTOP_ICON", desktop_stem.clone()),
@@ -117,6 +159,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("LEGACY_FILE_REVEAL_BUS", format!("{id}.FileManager1")),
         ("LEGACY_FILE_REVEAL_MARK", format!("# {id} FileManager1\n")),
         ("CLI_COMMAND", cli.clone()),
+        // "AmpleFile" and "amplefile" are the same path on a default Mac volume.
+        ("CLI_EXECUTABLE", if mac_packaged { format!("{release_cli}-cli") } else { release_cli.clone() }),
         ("CLI_PATH", format!("/usr/bin/{cli}")),
         ("DESKTOP_PATH", format!("/usr/bin/{release_package}")),
         ("INSTALLED_DESKTOP", format!("{prefix}/amplefile-desktop")),
@@ -127,6 +171,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("INSTALL_PREFIX", prefix),
         ("MAC_BUNDLE", format!("{profile}.app")),
+        ("MAC_BUILD", channel),
+        ("MAC_TEAM_ID", team),
+        ("MAC_EXECUTABLE", if mac_packaged { profile.clone() } else { "amplefile-desktop".to_owned() }),
         ("ENGINE_APP_ID", format!("{id}.engine")),
         ("USAGE_HINT", format!("\nRun '{cli} help' for usage.")),
         ("RPM_REPO_PATH", format!("/etc/yum.repos.d/{repo}.repo")),
@@ -138,6 +185,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("RPM_REPO_URL", repo_url),
     ];
     let mut rust = format!("pub const RELEASED_LINUX: bool = {released};\n\
+                            pub const MAC_PACKAGED: bool = {mac_packaged};\n\
+                            pub const MAC_PRODUCTION: bool = {mac_production};\n\
                             pub const LINUX_RPM_RELEASE: Option<u32> = {rpm_release:?};\n\
                             pub const LINUX_RELEASE_SOURCE: Option<&str> = {release_source:?};\n");
     for (name, value) in values {

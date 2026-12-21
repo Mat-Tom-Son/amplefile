@@ -169,6 +169,10 @@ follows patch dependencies.
     resume on input or invalidation and finish queued frames and glyph ramps.
     A view keeps one link across display changes and invalidates it on close.
 
+39. [Mac application menus](patches/mac-39-application-menus.patch) passes
+    the Services submenu to AppKit and ignores unrecognized menu tags before
+    borrowing a callback. A missing action cannot take the menu lock twice.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

@@ -17,6 +17,8 @@ pub use linux_helper::run as run_linux_helper;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
+pub use mac::verify_mac_installation;
+#[cfg(target_os = "macos")]
 pub mod mac_keys;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod session;
@@ -55,25 +57,18 @@ pub fn mac_text_page(value: &str, offset: u64, limit: usize) -> Value {
         "limit":limit,"totalChars":units.len(),"hasMore":end < units.len()})
 }
 
-// The local Mac bundle and the Engine use this same compiled-in identity.
-fn mac_identity() -> &'static Value {
-    use std::sync::LazyLock;
-    static IDENTITY: LazyLock<Value> = LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../packaging/native/product-identity.json"
-        ))
-        .expect("The checked-in development identity must be valid JSON")
-    });
-    &IDENTITY
+#[cfg(target_os = "macos")]
+#[allow(
+    dead_code,
+    reason = "The generated module also contains desktop and Linux constants."
+)]
+mod identity {
+    include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));
 }
 
+#[cfg(target_os = "macos")]
 pub fn mac_helper_name() -> String {
-    format!(
-        "{} Computer",
-        mac_identity()["profileName"]
-            .as_str()
-            .expect("Missing Mac profile name")
-    )
+    format!("{} Computer", identity::PROFILE)
 }
 
 #[cfg(target_os = "macos")]
@@ -143,14 +138,14 @@ impl Default for ComputerControl {
 }
 impl ComputerControl {
     pub fn new() -> Self {
+        #[cfg(target_os = "macos")]
+        let initial = json!({"state":"unknown","detail":format!("Check Accessibility and Screen Recording for {}.", mac_helper_name())});
+        #[cfg(target_os = "linux")]
+        let initial = json!({"state":"unknown","detail":"Check Linux accessibility to use Computer Control."});
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let initial = json!({"state":"unavailable","detail":"Computer Control is unavailable on this platform."});
         Self {
-            last_check: std::sync::Arc::new(Mutex::new(if cfg!(target_os = "linux") {
-                json!({"state":"unknown","detail":"Check Linux accessibility to use Computer Control."})
-            } else if cfg!(target_os = "macos") {
-                json!({"state":"unknown","detail":format!("Check Accessibility and Screen Recording for {}.", mac_helper_name())})
-            } else {
-                json!({"state":"unavailable","detail":"Computer Control is unavailable on this platform."})
-            })),
+            last_check: std::sync::Arc::new(Mutex::new(initial)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             service: session::Service::default(),
         }

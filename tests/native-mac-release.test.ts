@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { computeReleaseFingerprint } from "../scripts/mac-release-state.mjs";
+import { LOCAL_VERIFICATION_STAGES } from "../scripts/local-release-verification.mjs";
+import { readNativeUpdateFeed } from "../scripts/verify-mac-feed.mjs";
+import { releaseNotes } from "../scripts/mac-release-publication.mjs";
+import { identity, macTarget, minimum, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
+import { distributionArguments, normalizeBundlePermissions, updaterSource, verifyUpdaterSource } from "../scripts/mac-native/build.mjs";
+import {
+  bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity, verifySignature,
+} from "../scripts/mac-native/verify.mjs";
+import metadata from "../scripts/mac-update-metadata.cjs";
+import feeds from "../scripts/mac-release-feed.cjs";
+
+const require = createRequire(import.meta.url);
+const signed = macTarget("distribution", "arm64");
+const smoke = macTarget("smoke", "arm64");
+const candidate = macTarget("candidate", "arm64");
+
+test("release notes disclose platform requirements and the affected 0.4.0 workflows", () => {
+  const notes = releaseNotes({ productName: identity.productName, version, arch: "arm64", teamId: "TESTABC123" });
+  assert(notes.includes(`Apple silicon and macOS ${minimum.macOS} or later`));
+  assert(notes.includes("Browser pane") && notes.includes("snoozed Chats"));
+  assert(notes.includes("Check for Updates") && notes.includes("AI Providers"));
+});
+
+test("the Mac loader only searches system locations and the packaged updater", () => {
+  const library = "/usr/lib/libSystem.B.dylib";
+  const commands = `Load command 1
+           cmd LC_LOAD_WEAK_DYLIB
+       cmdsize 64
+          name ${library} (offset 24)
+Load command 2
+           cmd LC_RPATH
+       cmdsize 48
+          path @executable_path/../Frameworks (offset 12)`;
+  const check = (listing: string) => verifyLoadCommands(`MacOS/${smoke.name}`, smoke.name, listing);
+  assert.deepEqual(check(commands).libraries, [library]);
+  check(commands.replace(library, "@rpath/Mantle.framework/Mantle"));
+  for (const file of ["/opt/homebrew/lib/libexample.dylib", "/usr/lib/../../tmp/example", "@rpath/libcustom.dylib"]) {
+    assert.throws(() => check(commands.replace(library, file)), /Unexpected library/);
+  }
+  assert.throws(() => check(commands.replace("@executable_path/../Frameworks", "/tmp/Build Output")), /search paths/);
+  assert.throws(() => check(commands.split("Load command 2")[0]!), /search paths/);
+  assert.throws(() => check(commands.replace("name ", "missing ")), /Unreadable/);
+  assert.throws(() => check(""), /No loader information/);
+});
+
+test("the native latest endpoint must resolve to the same Mac release as the installed Electron updater", async () => {
+  const feed = feeds.macReleaseRepository(identity);
+  const { productName } = identity;
+  const served = { tag: `v${version}`, version, path: `${productName}-${version}-mac-arm64.zip` };
+  const artifact = { name: served.path, bytes: 1234, sha256: "e".repeat(64) };
+  const base = { feed, productName, artifacts: [artifact], version, arch: "arm64", platform: "darwin", unsignedSmokeBuild: false };
+  const read = (manifest: object) => readNativeUpdateFeed({
+    feed, productName, served,
+    fetch: async (url: string) => {
+      assert.equal(url, `https://github.com/${feed.owner}/${feed.repo}/releases/latest/download/${productName}-mac-release-manifest.json`);
+      return new Response(JSON.stringify(manifest));
+    },
+  });
+  assert.equal((await read(base)).runtime, "electron");
+  const next = { ...base, runtime: "rust", minimumSystemVersion: minimum.macOS };
+  assert.deepEqual((await read(next)).archive, artifact);
+  for (const change of [
+    { minimumSystemVersion: "13.5" }, { arch: "x64" }, { unsignedSmokeBuild: true },
+    { runtime: "unknown" }, { feed: { repo: "other" } }, { version: "99.2.1" },
+    { artifacts: [artifact, artifact] }, { artifacts: [{ ...artifact, sha256: "wrong" }] },
+  ]) await assert.rejects(read({ ...next, ...change }));
+});
+
+test("the native updater is pinned to the reviewed framework resources and binaries", {
+  skip: process.platform !== "darwin" || process.arch !== "arm64",
+}, () => {
+  const { source, version } = updaterSource();
+  verifyUpdaterSource(source, version);
+  assert.throws(() => verifyUpdaterSource(source, "unexpected"), /reviewed distribution/);
+});
+
+test("the package, CLI and smoke profile cannot impersonate one another", () => {
+  assert.equal(signed.name, identity.productName);
+  assert.equal(signed.id, identity.productionAppId);
+  assert.equal(signed.command, identity.cliCommand);
+  assert.equal(candidate.id, signed.id);
+  assert.notEqual(candidate.app, signed.app);
+  assert.equal(smoke.id, identity.macSmokeAppId);
+  assert.equal(smoke.name, identity.macSmokeProductName);
+  assert.notEqual(smoke.command, signed.command);
+  assert.notEqual(smoke.id, signed.id);
+  assert.throws(() => macTarget("unexpected", "arm64"));
+  assert.throws(() => macTarget("distribution", "x64"), /Apple silicon/);
+  const names = [signed.name, ...nestedPrograms].map(s => s.toLowerCase());
+  assert.equal(new Set(names).size, names.length, "physical programs collide on a case-insensitive volume");
+});
+
+test("only the prebuilt app goes to the Mac archiver and publishing is off", () => {
+  const archive = require("../scripts/mac-native/archive.cjs");
+  assert.throws(() => archive.beforePack(), /prepackaged/);
+  assert.equal(archive.mac.minimumSystemVersion, minimum.macOS);
+  assert.equal(archive.mac.identity, null);
+  assert.equal(archive.mac.notarize, false);
+  assert.equal(archive.dmg.sign, false);
+  assert.equal(archive.afterPack, undefined);
+  assert.equal(archive.mac.extraResources, undefined);
+  assert.equal(archive.publish[0].repo, updater.repo);
+  for (const target of [signed, smoke]) {
+    const args = distributionArguments(target);
+    assert.equal(args[args.indexOf("--prepackaged") + 1], target.app);
+    assert.equal(args[args.indexOf("--config") + 1], "scripts/mac-native/archive.cjs");
+    assert.deepEqual(args.slice(-2), ["--publish", "never"]);
+    assert.ok(args.includes("zip") && args.includes("dmg") && args.includes("--arm64"));
+  }
+  assert.throws(() => distributionArguments(candidate));
+  const repo = feeds.macReleaseRepository(identity);
+  assert.deepEqual(updater, {
+    provider: "github", owner: repo.owner, repo: repo.repo,
+    updaterCacheDirName: identity.updaterCacheDirectoryName, releaseType: "release",
+  });
+  const yaml = require("js-yaml");
+  assert.deepEqual(yaml.load(JSON.stringify(updater)), updater);
+});
+
+test("installed Electron skips the Rust ZIP on macOS 13 and accepts it from macOS 14", t => {
+  const { AppUpdater } = require("electron-updater/out/AppUpdater");
+  const release = t.mock.method(require("node:os"), "release", () => "22.6.0");
+  const zip = { url: "AmpleFile.zip", size: 40, sha512: "z" };
+  const dmg = { url: "AmpleFile.dmg", size: 90, sha512: "d" };
+  const manifest = { version, files: [zip, dmg], path: zip.url, sha512: zip.sha512, minimumSystemVersion: "22.6.0" };
+  const options = { version, zip, dmg, minimum, releaseBuild: true };
+  assert.throws(() => metadata.verifyMacUpdateMetadata(manifest, options), /minimum/);
+  metadata.finalizeMacUpdateMetadata(manifest, dmg.url, { sha512: "stapled", size: 95 }, minimum);
+  assert.equal(manifest.minimumSystemVersion, "23.0.0");
+  assert.equal(minimum.macOS, "14.0");
+  assert.equal(manifest.sha512, "z");
+  metadata.verifyMacUpdateMetadata(manifest, options);
+  const canUpdate = () => AppUpdater.prototype.checkIfUpdateSupported.call({ _logger: { info() {} } }, manifest);
+  assert.equal(canUpdate(), false);
+  release.mock.mockImplementation(() => "23.0.0");
+  assert.equal(canUpdate(), true);
+  release.mock.mockImplementation(() => "26.1.0");
+  assert.equal(canUpdate(), true);
+});
+
+test("native verification binds the compiled identity to the bundle and update channel", () => {
+  const info = {
+    CFBundleName: signed.name, CFBundleDisplayName: signed.name, CFBundleIdentifier: signed.id,
+    CFBundleShortVersionString: version, CFBundleVersion: version, CFBundleExecutable: signed.name,
+    CFBundlePackageType: "APPL", LSApplicationCategoryType: "public.app-category.productivity",
+    CFBundleIconName: "Icon", CFBundleIconFile: "icon.icns", AmpleFileBuildChannel: "distribution",
+    LSMinimumSystemVersion: minimum.macOS,
+    CFBundleDocumentTypes: [{ LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }],
+  };
+  const inputs = { version: 1, appId: signed.id, cliCommand: signed.command, channel: signed.channel, target: "macos-aarch64", productVersion: version };
+  verifyNativeIdentity(signed, info, inputs);
+  for (const changed of [
+    { CFBundleVersion: "0.0.0" }, { CFBundleIdentifier: smoke.id }, { LSMinimumSystemVersion: "13.5" },
+    { CFBundleExecutable: "amplefile" }, { ElectronSquirrelPreventDowngrades: true }, { CFBundleDocumentTypes: [] },
+  ]) assert.throws(() => verifyNativeIdentity(signed, { ...info, ...changed }, inputs));
+  for (const changed of [{ channel: "candidate" }, { appId: smoke.id }, { cliCommand: smoke.command }]) {
+    assert.throws(() => verifyNativeIdentity(signed, info, { ...inputs, ...changed }));
+  }
+});
+
+test("the DMG must contain exactly the intended app and Applications shortcut before submission", async () => {
+  const mount = await mkdtemp(join(tmpdir(), "af-layout-"));
+  try {
+    const bundle = join(mount, `${smoke.name}.app`);
+    const link = join(mount, "Applications");
+    const program = join(bundle, "program");
+    await mkdir(bundle);
+    await writeFile(program, "reviewed");
+    const expected = bundleInventory(bundle);
+    const verify = () => verifyMountedDmg(mount, smoke, expected);
+    await symlink("/Applications", link);
+    assert.throws(verify, /background/);
+    await writeFile(join(mount, ".background.tiff"), "installer graphic");
+    verify();
+    assert.throws(() => verifyMountedDmg(mount, signed, expected), /Unexpected items/);
+    await writeFile(join(mount, "extra"), "unrelated");
+    assert.throws(verify, /Unexpected items/);
+    await rm(join(mount, "extra"));
+    await writeFile(program, "changed");
+    assert.throws(verify, /payload differs/);
+    await writeFile(program, "reviewed");
+    await rm(link);
+    await symlink("/tmp", link);
+    assert.throws(verify, /Applications link/);
+  } finally {
+    await rm(mount, { recursive: true, force: true });
+  }
+});
+
+test("signed Mac bundles require the configured Developer ID, team, secure timestamp and hardened runtime on every binary", () => {
+  const env = { AMPLEFILE_MAC_TEAM_ID: "TESTABC123", AMPLEFILE_MAC_SIGN_IDENTITY: "Developer ID Application: Test (TESTABC123)" };
+  const credentials = signing(signed.channel, env);
+  assert.equal(signing(smoke.channel, env).signer, "-");
+  assert.throws(() => signing(signed.channel, {}));
+  assert.throws(() => signing(signed.channel, { ...env, AMPLEFILE_MAC_TEAM_ID: "WRONGAB123" }));
+  const details = [
+    `Identifier=${signed.id}`, `Authority=${credentials.signer}`, `TeamIdentifier=${credentials.team}`,
+    "Timestamp=Jan 1, 2026", "flags=0x10000(runtime)",
+  ];
+  verifySignature(details.join("\n"), signed, signed.id, credentials);
+  const dmg = details.filter(line => !line.includes("runtime") && !line.startsWith("Identifier=")).join("\n");
+  verifyDeveloperSignature(dmg, credentials);
+  assert.throws(() => verifyDeveloperSignature(dmg, { ...credentials, signer: `${credentials.signer}2` }));
+  assert.throws(() => verifyDeveloperSignature(dmg, { ...credentials, team: "OTHERAB123" }));
+  assert.throws(() => verifyDeveloperSignature(dmg.replace("Timestamp=", "Date="), credentials));
+  for (const line of details) {
+    assert.throws(() => verifySignature(details.filter(x => x !== line).join("\n"), signed, signed.id, credentials));
+  }
+  assert.throws(() => verifySignature(details.join("\n"), smoke, smoke.id));
+  verifySignature(`Identifier=${smoke.id}\nSignature=adhoc`, smoke, smoke.id);
+});
+
+test("bundle comparisons cover code, resources, relative symlinks and unsafe escapes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "af-package-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = join(root, "test.app");
+  await mkdir(join(app, "Contents/MacOS"), { recursive: true });
+  await mkdir(join(app, "Contents/bin"));
+  await writeFile(join(app, "Contents/MacOS/amplefile-cli"), "cli", { mode: 0o755 });
+  await symlink("../MacOS/amplefile-cli", join(app, "Contents/bin/amplefile"));
+  const original = bundleInventory(app);
+  assert.equal(original["Contents/MacOS/amplefile-cli"].executable, true);
+  await writeFile(join(app, "Contents/MacOS/amplefile-cli"), "new");
+  assert.notDeepEqual(bundleInventory(app), original);
+  await symlink("../../..", join(app, "Contents/bin/outside"));
+  assert.throws(() => bundleInventory(app), /Unsafe bundle link/);
+  const privateMode = (await stat(root)).mode;
+  const data = join(app, "Contents/plain");
+  await writeFile(data, "resource", { mode: 0o600 });
+  await normalizeBundlePermissions(app);
+  assert.equal((await stat(root)).mode, privateMode);
+  assert.equal((await stat(data)).mode & 0o777, 0o644);
+  assert.equal((await stat(join(app, "Contents/bin/amplefile"))).mode & 0o777, 0o755);
+  assert.equal((await stat(app)).mode & 0o777, 0o755);
+});
+
+test("a native source or packaging edit invalidates release evidence", async t => {
+  const root = await mkdtemp(join(tmpdir(), "af-fingerprint-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const descriptor = { productName: signed.name, version, arch: "arm64", mode: "release" };
+  let digest = await computeReleaseFingerprint(root, descriptor);
+  for (const file of ["Cargo.toml", "Cargo.lock", "crates/desktop.rs", "packaging/native/identity.rs",
+    "vendor/gpui/patch.rs", "resources/reader-models/manifest.json", "native/computer-control/LICENSE"]) {
+    await mkdir(join(root, file, ".."), { recursive: true });
+    await writeFile(join(root, file), file);
+    const next = await computeReleaseFingerprint(root, descriptor);
+    assert.notEqual(next, digest, file);
+    digest = next;
+  }
+  assert.deepEqual(LOCAL_VERIFICATION_STAGES.map((stage: { id: string }) => stage.id), ["dependencies", "check", "test", "desktop", "native"]);
+});

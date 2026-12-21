@@ -2,7 +2,7 @@
 //! process. Decoder panics, allocation failures and cancellation stop there.
 use hayro::{
     PixmapSettings, RenderCache,
-    hayro_syntax::{DecryptionError, LoadPdfError, Pdf},
+    hayro_syntax::{DecryptionError, LoadPdfError, Pdf, PdfData},
 };
 use image::RgbaImage;
 use rustix::process::{Resource, Rlimit, setrlimit};
@@ -10,12 +10,21 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     net::Shutdown,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::{
+            fs::{FileExt, MetadataExt},
+            net::UnixStream,
+        },
+    },
     panic::{AssertUnwindSafe, catch_unwind},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::Mutex,
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "macos")]
+mod snapshot;
 
 pub(crate) const ARGUMENT: &str = "--pdf-render-worker";
 pub(super) const MAX_SIDE: u16 = 1200;
@@ -135,12 +144,17 @@ impl Worker {
         thumbnail: bool,
         deadline: Instant,
     ) -> io::Result<(Self, Vec<f32>)> {
-        if file.metadata()?.len() > FILE_LIMIT {
+        let length = file.metadata()?.len();
+        if length > FILE_LIMIT {
             return Err(invalid("This PDF is too large to preview."));
         }
         let (socket, remote) = UnixStream::pair()?;
         cancel.connect(&socket)?;
         let mut command = Command::new(std::env::current_exe()?);
+        // Keep cleanup in the parent too. A cancelled or timed-out renderer
+        // can be killed between creating a clone and unlinking it.
+        #[cfg(target_os = "macos")]
+        let _cleanup = snapshot::prepare(&mut command, length);
         command.arg(ARGUMENT);
         if thumbnail {
             command.arg("thumbnail");
@@ -241,18 +255,38 @@ fn set_cap(resource: Resource, cap: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn map_pdf(file: &File) -> io::Result<memmap2::Mmap> {
-    let length = file.metadata()?.len();
+fn read_pdf(file: &File) -> io::Result<PdfData> {
+    let before = file.metadata()?;
+    let length = before.len();
     if length > FILE_LIMIT {
         return Err(invalid("This PDF is too large to preview."));
     }
-    if length == 0 {
+    if !before.is_file() || length == 0 {
         return Err(invalid("This PDF could not be displayed."));
     }
-    // Keep the mapping in the disposable process. The descriptor pins the
-    // opened inode. A concurrent truncation can invalidate a mapped page and
-    // end the helper, which the desktop treats as a failed request.
-    unsafe { memmap2::MmapOptions::new().len(length as usize).map(file) }
+    // The open descriptor pins the inode, but another application can still
+    // edit or truncate it while the decoder holds references into the PDF.
+    // Take a bounded snapshot in the renderer without moving the caller's cursor.
+    let bytes = snapshot_bytes(file, &before)?;
+    let after = file.metadata()?;
+    if after.len() != length
+        || after.modified()? != before.modified()?
+        || after.ctime() != before.ctime()
+        || after.ctime_nsec() != before.ctime_nsec()
+    {
+        return Err(invalid("The PDF changed while opening. Try again."));
+    }
+    Ok(bytes)
+}
+
+fn snapshot_bytes(file: &File, before: &std::fs::Metadata) -> io::Result<PdfData> {
+    #[cfg(target_os = "macos")]
+    if let Some(snapshot) = snapshot::try_clone(file, before) {
+        return Ok(snapshot);
+    }
+    let mut bytes = vec![0; before.len() as usize];
+    file.read_exact_at(&mut bytes, 0)?;
+    Ok(bytes.into())
 }
 
 fn aspect_ratio(width: f32, height: f32) -> f32 {
@@ -269,7 +303,7 @@ fn serve(file: File, mut socket: UnixStream, thumbnail: bool) -> io::Result<()> 
     #[cfg(target_os = "macos")]
     amplefile_core::watch_helper_memory(WORKER_MEMORY)?;
     set_cap(Resource::Core, 0)?;
-    let pdf = match Pdf::new(Arc::new(map_pdf(&file)?)) {
+    let pdf = match Pdf::new(read_pdf(&file)?) {
         Ok(pdf) => pdf,
         Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => {
             socket.write_all(&LOCKED.to_le_bytes())?;
@@ -361,6 +395,21 @@ pub(crate) fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_renderer_reads_a_stable_copy_without_seeking_the_shared_descriptor() -> io::Result<()> {
+        use std::io::Seek;
+        let mut file = tempfile::tempfile()?;
+        assert!(read_pdf(&file).is_err());
+        file.write_all(b"first edition")?;
+        let bytes = read_pdf(&file)?;
+        assert_eq!(file.stream_position()?, bytes.as_ref().len() as u64);
+        file.set_len(0)?;
+        assert_eq!(bytes.as_ref(), b"first edition");
+        file.set_len(FILE_LIMIT + 1)?;
+        assert!(read_pdf(&file).is_err());
+        Ok(())
+    }
 
     #[test]
     fn the_helper_catches_decoder_panics_at_its_process_boundary() {
