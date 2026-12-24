@@ -4,11 +4,21 @@ amplefile.com is one static page built from `site/`. It shows the app as HTML
 drawn at the file manager's own sizes and words, and each section plays a
 short scene while it is on screen.
 
-On a wide screen a section shows the whole window. On a phone, a section whose
-action is in the right panel shows the whole window with a close-up of the
-panel beneath it; the page draws that view twice and plays both as one scene,
-so every step lands on both together. The file manager section's close-up is
-the folder area instead: its tabs, icons, list, and search results.
+Each section is a folder with its own tab. As the page scrolls, a folder pins
+under the menu bar, the next one slides over it, and the tabs line up in a
+row; a tab opens its folder, and `#connect` or another section's id links
+straight to it. On a phone the tabs take three places, left, middle, and
+right. One blue dot, the Worker, moves from the menu bar's folder mark to the
+tab in front and ends in the footer's wordmark; the File Manager tab has none,
+since the file manager needs no Worker. With Reduce Motion on, the dot changes
+place without moving across the page.
+
+On a wide screen a section shows the whole window. On a phone each folder is
+one screen tall, so its tab stays under the menu bar until the next folder
+takes its place, and the app view fills the height the words leave. It shows
+one part of the window, drawn as the app draws it at that size: the folder
+area for the file manager, the Settings page for AI Providers, and the right
+panel for the rest.
 
 The first section after the headline shows the file manager itself, with
 nothing that needs a Worker: Info measuring a folder, a search that finds a
@@ -17,8 +27,7 @@ own Icons view and search, thumbnails, and a photo's Info. The sidebar of
 every window holds Recents, the Trash, and Drives.
 
 The page shows the native file manager toolbar and describes History in
-Connected Folders. The Mac requirement comes from the same metadata as the
-native installer. The [native Mac build](native-macos.md) leaves out the
+Connected Folders. The [native Mac build](native-macos.md) leaves out the
 embedded Browser pane.
 
 ## Each visitor's system
@@ -44,15 +53,15 @@ page shows each system's own words and windows (`per` in `site/views.mjs`):
   iCloud Drive, and no disk; its path bar starts at the home folder.
 
 `?os=mac`, `?os=windows`, `?os=linux`, or `?os=other` shows the page as that
-visitor sees it, for checking each one. The menu bar's note names the menu
-bar Agent on a Mac and the AmpleFile Agent elsewhere.
+visitor sees it, for checking each one.
 
 ## Files
 
 | Path | Contents |
 |---|---|
 | `site/build.mjs` | The page shell, its script, and the head; writes `site/public/` |
-| `site/manila.mjs` | The page itself: the Manila folder on a dark desk, its sections, the menu bar, the note, and the footer |
+| `site/manila.mjs` | The page itself: the Manila folder on a dark desk, each section's copy, color, and view, the menu bar, the note, and the footer |
+| `site/drawer.mjs` | The folders the sections sit in: their markup, tabs, stacking, and the blue dot |
 | `site/views.mjs` | The app views and their scenes |
 | `site/public/` | The built site: `index.html`, the icons, the share image, and `robots.txt` |
 
@@ -79,16 +88,16 @@ means published last (`site/linux-preview.mjs`): GitHub does not list one
 day's releases newest first, so the first match in its list can be an older
 preview. Until GitHub answers, a Linux link opens the list of releases. A visitor on Linux
 sees the Linux button as the blue one at the top of the page, and the Linux
-preview first in the menu bar's Download menu. The footer says the preview
-comes as a DEB, an RPM, or an AppImage, and that on Fedora the RPM updates
-with the system's software updates
-([Package repository](https://github.com/Mat-Tom-Son/amplefile/blob/linux-build/docs/linux-build.md#package-repository)); the DEB and
-AppImage have no update path, and the page claims none.
+preview first in the menu bar's Download menu.
 
 Windows links open AmpleFile's Microsoft Store listing, which installs and
 updates the Windows build, so the page asks nothing of GitHub for them. A
 visitor on Windows sees the Windows button as the blue one at the top of the
 page, and the Store listing first in the Download menu.
+
+In a wide window, a note under the menu bar's Agent icon comes up at the last
+folder and says what the icon is; **See an Example** opens the Agent. The tab
+row stops short of it. A narrower window has no room for it and leaves it out.
 
 The menu bar that arrives on scroll has two menus: **Download**, with the Mac
 release, the Windows Store listing, the Linux preview, and all releases, and **Help**, with the docs,

@@ -1,4 +1,6 @@
 // The amplefile.com page: the Manila brand's folder on a dark desk. Imported by build.mjs.
+import { drawerMarkup } from "./drawer.mjs";
+
 export const MN_CSS = `
 /* Manila. Direction: a file manager for Mac, Windows, and Linux that gives each folder a Worker; character tidy, warm, matter-of-fact; world a manila folder on a dark desk;
    moments the app sliding out of the folder and organizing itself, and the app views laid on the folder; signature the blue dot, which is the Worker. */
@@ -50,34 +52,33 @@ export const MN_CSS = `
 .mn-menu-sep { height:1px; margin:5px 8px; background:rgba(244,245,246,.14); }
 @media (prefers-reduced-motion: no-preference) { .mn-menu:not([hidden]) { animation:mn-drop 160ms var(--ease) both; transform-origin:0 0; } }
 .mn-mb .clock { padding:0 8px; white-space:nowrap; }
-/* The note: an index card under the menu bar, handwritten, with an arrow up to the icon. */
-.mn-note { --note-r:120px; position:absolute; top:calc(100% + 2px); right:var(--note-r); width:300px; height:150px; pointer-events:none; color:var(--mn-signal); font-family:"Caveat", "Bradley Hand", "Segoe Print", cursive; visibility:hidden; }
+/* The note: a callout hung from the menu bar's Agent icon, clear of the tabs. The script keeps --note-r on the icon. */
+.mn-note { --note-r:120px; position:absolute; right:max(8px, env(safe-area-inset-right, 0px)); top:calc(100% + 9px); width:264px; pointer-events:none; visibility:hidden; color:var(--mn-ink); }
 .mn-note.is-on { visibility:visible; }
-.mn-card { position:absolute; left:-10px; right:24px; top:52px; height:84px; display:flex; align-items:flex-start; justify-content:center; padding:16px 24px 0; border:0; border-radius:3px; color:inherit; font:inherit; cursor:pointer; pointer-events:none;
-  background:linear-gradient(180deg, transparent 0 9px, rgba(217,20,111,.3) 9px 10px, transparent 10px) no-repeat, repeating-linear-gradient(180deg, transparent 0 25px, rgba(31,99,214,.14) 25px 26px) 0 12px / 100% 100% no-repeat, #fffdf7;
-  box-shadow:0 1px 1px rgba(22,32,43,.1), 0 14px 30px -8px rgba(22,32,43,.42); transform:rotate(-3deg) skewX(-3deg); transform-origin:72% 0; }
 .mn-note.is-on .mn-card { pointer-events:auto; }
-.mn-card:hover { box-shadow:0 1px 1px rgba(22,32,43,.1), 0 18px 34px -8px rgba(22,32,43,.46); }
-.mn-card .x { position:absolute; top:5px; right:6px; width:16px; height:16px; color:rgba(22,32,43,.38); transition:color 160ms var(--ease); }
-.mn-card:hover .x { color:rgba(22,32,43,.7); }
-.mn-tape { position:absolute; top:-10px; left:50%; width:62px; height:20px; translate:-50% 0; rotate:5deg; background:rgba(255,255,255,.5); box-shadow:0 0 0 .5px rgba(22,32,43,.1); -webkit-backdrop-filter:blur(1.5px); backdrop-filter:blur(1.5px); }
-.mn-note-arrow { position:absolute; inset:0; width:100%; height:100%; overflow:visible; filter:drop-shadow(0 0 2px var(--mn-front)) drop-shadow(0 0 3px var(--mn-front)); }
-.mn-note-arrow path { fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:1; stroke-dashoffset:1; }
-.mn-note-text { display:flex; flex-direction:column; align-items:flex-start; margin:0; font-size:25px; font-weight:600; line-height:26px; letter-spacing:0; white-space:nowrap; text-align:left; }
-.mn-note-text span { clip-path:inset(0 100% 0 0); }
-.mn-note.is-on .mn-card { animation:mn-card-in 560ms cubic-bezier(.34,1.45,.64,1) both; }
-.mn-note.is-on .mn-note-text span:nth-child(1) { animation:mn-write 620ms linear 420ms forwards; }
-.mn-note.is-on .mn-note-text span:nth-child(2) { animation:mn-write 760ms linear 1060ms forwards; }
-.mn-note.is-on .stem { animation:mn-draw 760ms cubic-bezier(.45,0,.25,1) 1800ms forwards; }
-.mn-note.is-on .head { animation:mn-draw 220ms ease-out 2540ms forwards; }
-.mn-note.is-gone .mn-card, .mn-note.is-gone .mn-note-arrow { animation:mn-card-out 240ms cubic-bezier(.4,0,1,1) forwards; }
-@keyframes mn-card-in { from { opacity:0; transform:translateY(-18px) rotate(-11deg) skewX(-3deg) scale(.7); } to { opacity:1; transform:rotate(-3deg) skewX(-3deg); } }
-@keyframes mn-card-out { to { opacity:0; transform:translateY(-10px) rotate(-6deg) skewX(-3deg) scale(.9); } }
-@keyframes mn-write { to { clip-path:inset(0 0 0 0); } }
-@keyframes mn-draw { to { stroke-dashoffset:0; } }
-@media (prefers-reduced-motion: reduce) {
-  .mn-note.is-on .mn-card, .mn-note.is-on .mn-note-text span, .mn-note.is-on path { animation:none; clip-path:none; stroke-dashoffset:0; }
+.mn-card { --paper:#fffaf0; --tip:calc(var(--note-r) + 10px - 8px); position:relative; display:flex; align-items:flex-start; gap:12px; padding:14px 14px 13px; border-radius:14px; background:var(--paper); cursor:default; text-align:left; transform-origin:calc(100% - var(--tip)) -8px;
+  box-shadow:0 0 0 1px rgba(22,32,43,.08), 0 2px 4px rgba(22,32,43,.12), 0 16px 36px -8px rgba(22,32,43,.42); }
+.mn-card::before { content:""; position:absolute; bottom:calc(100% - 1px); right:calc(var(--tip) - 11px); width:22px; height:10px; background:var(--paper); clip-path:path("M0 10 C 5 10 6.5 7 8.6 3 C 9.8 .6 12.2 .6 13.4 3 C 15.5 7 17 10 22 10 Z"); }
+.nt-ic { flex:none; width:38px; height:38px; display:grid; place-items:center; border-radius:10px; background:var(--mn-ink); color:var(--paper); }
+.nt-ic svg { width:22px; height:22px; }
+.nt-tx { min-width:0; font-size:14px; line-height:19px; }
+.nt-tx b { display:block; padding-right:22px; font-size:15px; line-height:20px; font-weight:650; letter-spacing:-.01em; }
+.nt-tx p { margin:1px 0 8px; color:color-mix(in srgb, var(--mn-ink) 76%, var(--paper)); }
+.nt-open, .nt-x { border:0; background:none; color:inherit; font:inherit; cursor:pointer; }
+.nt-open { margin:-4px -8px; padding:4px 8px; border-radius:7px; color:var(--mn-signal); font-weight:600; transition:background-color 160ms var(--ease); }
+.nt-x { position:absolute; top:9px; right:9px; width:24px; height:24px; display:grid; place-items:center; padding:0; border-radius:50%; color:color-mix(in srgb, var(--mn-ink) 55%, var(--paper)); transition:background-color 160ms var(--ease), color 160ms var(--ease); }
+.nt-x svg { width:14px; height:14px; }
+.nt-open:hover { background:color-mix(in srgb, var(--mn-signal) 10%, transparent); }
+.nt-x:hover { background:rgba(22,32,43,.08); color:var(--mn-ink); }
+.nt-open:focus-visible, .nt-x:focus-visible { outline:2px solid var(--mn-signal); outline-offset:1px; }
+/* The icon it points to is lit while the note is out. */
+.mn-mb:has(.mn-note.is-on:not(.is-gone)) .mn-mbi { background:var(--mn-bar-hl); }
+@media (prefers-reduced-motion: no-preference) {
+  .mn-note.is-on .mn-card { animation:nt-in 320ms cubic-bezier(.2,1.1,.4,1) both; }
+  .mn-note.is-gone .mn-card { animation:nt-out 180ms ease-in forwards; }
 }
+@keyframes nt-in { from { opacity:0; transform:translateY(-6px) scale(.94); } to { opacity:1; transform:none; } }
+@keyframes nt-out { to { opacity:0; transform:translateY(-4px) scale(.97); } }
 .mn-pop { position:absolute; top:calc(var(--mb-h) + 4px); right:max(8px, env(safe-area-inset-right, 0px)); width:min(400px, calc(100% - 16px), calc((100svh - var(--mb-h) - 24px) * 400 / 560)); }
 @media (prefers-reduced-motion: no-preference) { .mn-pop:not([hidden]) { animation:mn-drop 200ms var(--ease) both; transform-origin:100% 0; } }
 @keyframes mn-drop { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
@@ -109,8 +110,8 @@ export const MN_CSS = `
 html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:var(--mn-signal); --b-hi:var(--mn-signal-hi); --f:var(--mn-on); }
 /* The hero's pair is quiet, ink on the paper: the blue button is already in view above it. */
 .mn-btn.paper { --b:rgba(22,32,43,.07); --b-hi:rgba(22,32,43,.13); --f:var(--mn-ink); height:44px; min-width:124px; padding:0 18px; font-size:15px; }
-/* Get It Now: a small heading over the three systems, set apart from the lede. */
-.mn .mn-get { margin-top:40px; font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.01em; color:var(--mn-ink); }
+/* Download AmpleFile: a small heading over the three systems, set apart from the lede. */
+.mn .mn-get { margin-top:32px; font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.01em; color:var(--mn-ink); }
 .mn-cta { margin-top:14px; display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
 .mn-btn .apple, .mn-btn .tux { flex:none; width:16px; height:16px; }
 /* the panes fill their box edge to edge, so the mark sits a size smaller to match the Apple mark's weight */
@@ -127,23 +128,9 @@ html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:v
 .mn-lede { margin-top:24px; max-width:50rem; font-size:clamp(18px, 1.6cqi, 21px); line-height:1.5; color:var(--mn-ink2); text-wrap:balance; }
 .mn-facts { margin-top:16px; display:flex; flex-wrap:wrap; justify-content:center; gap:4px 12px; font-size:14px; line-height:20px; color:var(--mn-ink3); }
 .mn-facts span + span::before { content:""; display:inline-block; width:3px; height:3px; margin:0 12px 3px 0; border-radius:50%; background:currentColor; opacity:.6; }
-.mn-req { font-size:14px; line-height:20px; color:var(--mn-ink3); white-space:nowrap; }
 
-/* What a Worker does, laid on the folder front. */
-.mn-sec { margin-top:clamp(96px, 10cqi, 128px); display:flex; flex-direction:column; align-items:center; gap:40px; text-align:center; }
-.mn-sec .copy { display:flex; flex-direction:column; align-items:center; gap:16px; }
-.mn-hero + .mn-sec { margin-top:clamp(96px, 8cqi, 112px); }
 .mn :where(p) { text-wrap:pretty; letter-spacing:.005em; }
-.mn-sec .copy p { max-width:40em; color:var(--mn-ink2); text-wrap:balance; }
-.mn-sec .copy .fine { margin-top:-4px; font-size:14px; line-height:20px; color:var(--mn-ink3); }
-.mn-sec .copy .fine .ln { display:inline; }
-.mn-sec .copy .fine a { margin-left:4px; text-underline-offset:2px; transition:color 160ms var(--ease); }
-.mn-sec .copy .fine a:hover { color:var(--mn-ink); }
 .mn .ln { display:block; }
-.mn-sec .shot { width:min(100%, var(--shot-w)); }
-.mn-sec .shots { width:min(100%, var(--shot-w)); display:flex; flex-direction:column; align-items:center; gap:16px; }
-.mn-sec .shots .shot { width:100%; }
-.mn .only-phone { display:none; }
 
 /* The footer is the mark itself: the folder, and its blue dot is the download. */
 /* smaller than the page folder: a shorter tab with its own curve, a smaller heading and dot */
@@ -153,12 +140,10 @@ html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:v
 .mn-end-folder .mn-tab::after { right:-46px; width:47px; clip-path:path("M0 0 C 16 0 22 5 30 19 L 36 32 C 39 39 43 45 47 45 L 0 45 Z"); }
 .mn-end-wm { color:var(--mn-ink); line-height:0; margin-left:-3px; }
 .mn-end-wm .wm { display:block; height:40px; width:auto; }
-.mn-end-front { padding:32px clamp(20px, 4.4cqi, 64px) 32px; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:24px 40px; align-items:center; }
+.mn-end-front { padding:28px clamp(20px, 4.4cqi, 64px) 24px; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:24px 40px; align-items:center; }
 .mn-end h2 { font-size:clamp(28px, 2.8cqi, 40px); line-height:1.1; letter-spacing:-.02em; }
-.mn-end .mn-req { display:block; margin-top:12px; font-size:14px; }
-.mn-end .mn-req + .mn-req { margin-top:2px; }
-.mn-end-acts { display:flex; align-items:center; gap:16px; }
-.mn .mn-circ { width:clamp(64px, 5.6cqi, 80px); aspect-ratio:1; display:grid; place-items:center; border-radius:50%; transition:background-color 160ms var(--ease), transform 160ms var(--ease); }
+.mn-end-acts { display:flex; align-items:center; gap:12px; }
+.mn .mn-circ { width:48px; aspect-ratio:1; display:grid; place-items:center; border-radius:50%; transition:background-color 160ms var(--ease), transform 160ms var(--ease); }
 .mn .mn-circ:active { transform:scale(.97); }
 .mn .mn-circ:focus-visible { outline:2px solid var(--mn-ink); outline-offset:4px; }
 .mn .mn-circ.mac, .mn .mn-circ.win, .mn .mn-circ.linux { background:var(--mn-ink); color:var(--mn-front); }
@@ -181,10 +166,6 @@ html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:v
   html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { width:auto; padding:0 16px; }
   html.os-linux .mn-nav .mn-btn.linux span, html.os-windows .mn-nav .mn-btn.win span { display:inline; }
 }
-@container page (max-width: 900px) {
-  .mn-sec { gap:32px; }
-  .mn-hero + .mn-sec { margin-top:clamp(80px, 18cqi, 96px); }
-}
 @container page (max-width: 640px) {
   .mn > * { --tab-h:48px; --band:40px; --top:12px; --mb-h:40px; }
   .mn-tab::after { right:-51px; width:52px; clip-path:path("M0 0 C 17 0 24 5 32 20 L 39 35 C 43 43 47 49 52 49 L 0 49 Z"); }
@@ -203,13 +184,11 @@ html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:v
   /* the three systems keep one row on a phone */
   .mn-btn.paper { min-width:0; padding:0 14px; }
   .mn-front { padding:28px 20px 64px; }
-  .mn-req { white-space:normal; }
   .mn-end-folder { --tab-h:40px; --band:20px; }
   .mn-end-folder .mn-tab { width:44%; }
   .mn-end-folder .mn-tab::after { right:-42px; width:43px; clip-path:path("M0 0 C 14 0 20 4 27 17 L 32 29 C 35 35 39 41 43 41 L 0 41 Z"); }
-  .mn-end-front { grid-template-columns:minmax(0, 1fr); padding:24px 20px 24px; }
+  .mn-end-front { grid-template-columns:minmax(0, 1fr); padding:28px 20px 24px; }
   .mn .ln { display:inline; }
-  .mn .only-phone { display:block; }
 }
 /* The facts never start a line with a dot: two lines on a phone, three on a very narrow one. */
 @container page (max-width: 520px) {
@@ -235,22 +214,42 @@ html.os-linux .mn-nav .mn-btn.linux, html.os-windows .mn-nav .mn-btn.win { --b:v
 @keyframes mn-rise { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 `;
 
-export function mnMarkup({ macMinimum, shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views }) {
+export function mnMarkup({ shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views }) {
   // A menu keeps an icon column only when one of its items has an icon.
   const menu = (id, label, items, icons = items.some((it) => it && it.icon)) => `<span class="mn-mw"><button class="mi" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}" data-menu>${label}</button><div class="mn-menu" id="${id}" role="menu" aria-label="${label}" hidden>${items.map((it) => (it ? `<a class="mn-menu-i" role="menuitem" href="${it.href}" ${ext}${it.dl ? ` data-dl="${it.dl}"` : ""}>${icons ? `<span class="ic">${it.icon || ""}</span>` : ""}<span class="lb">${it.label}</span>${it.hint ? `<span class="hint">${it.hint}</span>` : ""}</a>` : '<div class="mn-menu-sep" role="separator"></div>')).join("")}</div></span>`;
   const downloadMenu = menu("mn-menu-dl", "Download", [{ href: DL, dl: "mac", icon: APPLE, label: "Download for Mac", hint: "Apple silicon" }, { href: WIN, dl: "windows", icon: WINDOWS, label: "Download for Windows", hint: "Microsoft Store" }, { href: LINUX_REL, dl: "linux", icon: LINUX, label: "Linux Preview", hint: "x64" }, null, { href: REL, label: "All Releases" }]);
   const helpMenu = menu("mn-menu-help", "Help", [{ href: DOCS, label: "AmpleFile Docs" }, { href: CONTRIB, label: "Contribute" }, null, { href: PRIV, label: "Privacy" }, { href: LICENSE, label: "MIT License" }]);
   const { viewOrganizeLive, viewConnect, viewFileManager, viewAutomationRun, viewAsk, viewProviders, viewHistory, viewAgent, viewNested, per } = views;
-  // A view with a close-up: on a phone the whole window sits above the close-up, and the two play as one scene.
-  const closeUp = (name, cls, make, h) => `<div class="shots">${shot(`${name}-whole`, "p-full only-phone", make({ h }), ` style="--ch:${h}" data-mirror`)}${shot(name, cls, make({ h }), ` style="--ch:${h}"`)}</div>`;
+  // Each section's app view. On a phone its class picks the part of the window that shows (build.mjs, p-*).
+  const view = (name, cls, make, h) => shot(name, cls, make({ h }), ` style="--ch:${h}"`);
   const gh = (cls) => `<a class="${cls}" href="${SRC}" ${ext} aria-label="AmpleFile on GitHub" title="GitHub">${GITHUB}</a>`;
+  // One folder per section, in page order. Colors are the app's own: plain blue for a folder without a Worker, then the
+  // Connected Folder colors (--cf-1 to --cf-5 in views.mjs), then the brand's manila. Each heading says what the section
+  // shows, and each line is something the app does today (docs/product-model.md).
+  const lines = (...list) => `<p>${list.map((l) => `<span class="ln">${l}</span>`).join(" ")}</p>`;
+  const files = [
+    { id: "file-manager", tab: "File Manager", em: 6.9, base: "#4a9de6", view: view("files", "p-fm", viewFileManager, 640),
+      copy: `<h2>A Full File Manager</h2>${lines("Open any folder, in tabs or in more&nbsp;windows.", "Search file names and the text inside&nbsp;files.", "See pictures and PDFs as thumbnails. None of this needs a&nbsp;Worker.")}` },
+    { id: "connect", tab: "Connect", em: 5, base: "#3fa3c3", view: view("connect", "p-chat", viewConnect, 680),
+      copy: `<h2>Connect a Folder</h2>${lines("The folder gets a Worker and its own&nbsp;History.", per("Nothing moves, and it stays a normal folder in&nbsp;Finder.", "Nothing moves, and it stays a normal folder in your file&nbsp;manager.", "Nothing moves, and it stays a normal&nbsp;folder.", "Nothing moves, and it stays a normal folder in File&nbsp;Explorer."))}<p class="fine"><span class="ln">Files stay on your computer.</span> <span class="ln">What a Worker reads goes to the AI model provider you choose.</span> <a href="${PRIV}" ${ext}>Privacy</a></p>` },
+    { id: "automations", tab: "Automations", em: 6.9, base: "#ec9e3a", view: view("automation", "p-chat", viewAutomationRun, 720),
+      copy: `<h2>Automations Run on Their Own</h2>${lines("Turn on a ready-made Automation,", "or tell your Worker to set up a custom one for&nbsp;you.")}` },
+    { id: "chats", tab: "Chats", em: 3.8, base: "#4fb36c", view: view("ask", "p-chat", viewAsk, 620),
+      copy: `<h2>Ask Your Worker</h2>${lines("Select some files and say what you&nbsp;need.", "Workers can organize files, do research, write documents, and write&nbsp;code.")}` },
+    { id: "ai-providers", tab: "AI Providers", em: 6.6, base: "#e46689", view: view("providers", "p-tools", viewProviders, 680),
+      copy: `<h2>Use the AI You Already Have</h2>${lines("Workers run on Claude Code, Codex, Antigravity,", "GitHub Copilot, or Pi, with the account you already&nbsp;use.", "Computer Control lets them use your mouse and&nbsp;keyboard.")}` },
+    { id: "history", tab: "History", em: 4.4, base: "#9980e0", view: view("history", "p-chat", viewHistory, 600),
+      copy: `<h2>Undo What a Worker Changed</h2>${lines("History keeps the changes made in a Connected&nbsp;Folder.", "Undo one, or restore an earlier version of your&nbsp;files.")}` },
+    { id: "nested-folders", tab: "Nested", em: 4.4, front: "#EFCB7E", back: "#D4A14F", note: true, view: view("nested", "p-chat", viewNested, 520),
+      copy: `<h2>And Folders Can Stack</h2>${lines("Connect a folder inside another, and it gets a Worker of its&nbsp;own.", "The Workers can hand work to each&nbsp;other.")}` },
+  ];
   return `<div class="page mn" id="top">
 <header class="mn-mb" aria-label="Menu bar"><div class="mn-mb-in">
 <button class="mi app" type="button" data-top>${MARK()}<b>AmpleFile</b></button>${downloadMenu}${helpMenu}${gh("mi")}
 <span class="sp"></span>
 <button class="mi mn-mbi" type="button" aria-expanded="false" aria-controls="mn-pop" aria-label="AmpleFile Agent">${MENUBAR_ICON}</button><span class="clock" data-clock>Sat 9:41 AM</span></div>
 <div class="mn-pop" id="mn-pop" hidden>${shot("agent", "v-agent in nofx", viewAgent())}</div>
-<div class="mn-note" aria-hidden="true"><svg class="mn-note-arrow" viewBox="0 0 300 150"><path class="stem" pathLength="1" d="M236 50 C 238 37, 250 30, 259 35 C 268 40, 263 50, 255 46 C 247 42, 256 33, 268 31 C 281 29, 287 22, 289 4"/><path class="head" pathLength="1" d="M282.8 12.5 L289 4 L293.2 13.6"/></svg><div class="mn-card" role="button" tabindex="-1" title="Put away"><span class="mn-tape"></span><svg class="x" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l6 6M11 5l-6 6"/></svg><span class="mn-note-text"><span>${per("The menu bar Agent", "The AmpleFile Agent")}</span><span>can reach all your Workers</span></span></div></div></header>
+<div class="mn-note"><div class="mn-card"><span class="nt-ic" aria-hidden="true">${MENUBAR_ICON}</span><div class="nt-tx"><b>AmpleFile Agent</b><p>Works across all your Connected&nbsp;Folders.</p><button class="nt-open" type="button">See an Example</button></div><button class="nt-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></div></div></header>
 <div class="mn-folder">
 <div class="mn-head">
 <div class="mn-back" aria-hidden="true"></div>
@@ -258,19 +257,13 @@ export function mnMarkup({ macMinimum, shot, macBtn, winBtn, linuxBtn, MENUBAR_I
 <nav class="mn-nav" aria-label="AmpleFile">${gh("mn-gh")}${linuxBtn("mn-btn sm alt")}${winBtn("mn-btn sm alt")}${macBtn("mn-btn sm")}</nav>
 <div class="mn-paper">${shot("live", "p-live nofx", viewOrganizeLive())}</div>
 </div>
-<main class="mn-front">
-<section class="mn-hero"><h1>A Smart File Explorer</h1><p class="mn-lede">Every folder you connect gets its own dedicated&nbsp;AI&nbsp;agent, called a&nbsp;Worker.</p><h2 class="mn-get">Get It Now</h2><div class="mn-cta">${macBtn("mn-btn paper")}${winBtn("mn-btn paper")}${linuxBtn("mn-btn paper")}</div><p class="mn-facts"><span>Free and open source</span><span>For Mac, Windows, and Linux</span></p></section>
-<section class="mn-sec"><div class="copy"><h2>A Whole File Manager</h2><p><span class="ln">Open any folder on your computer, in tabs or in more&nbsp;windows.</span> <span class="ln">Search names and contents, see pictures and PDFs as&nbsp;thumbnails,</span> <span class="ln">and keep the Trash and your drives in the&nbsp;sidebar.</span></p></div>${closeUp("files", "p-fm", viewFileManager, 640)}</section>
-<section class="mn-sec"><div class="copy"><h2>Where Your Files Already Live</h2><p><span class="ln">${per("Pick any folder on your Mac.", "Pick any folder on your computer.", "Pick any folder on your computer.", "Pick any folder on your PC.")}</span> <span class="ln">${per("Nothing&nbsp;moves, and it stays a normal folder in Finder.", "Nothing&nbsp;moves, and it stays a normal folder in your file manager.", "Nothing&nbsp;moves, and it stays a normal&nbsp;folder.", "Nothing&nbsp;moves, and it stays a normal folder in File Explorer.")}</span></p><p class="fine"><span class="ln">Files stay on your computer.</span> <span class="ln">What a Worker reads goes to the AI model provider you choose.</span> <a href="${PRIV}" ${ext}>Privacy</a></p></div>${shot("connect", "p-full", viewConnect({ h: 680 }), ' style="--ch:680"')}</section>
-<section class="mn-sec"><div class="copy"><h2>Runs on Its Own</h2><p><span class="ln">Turn on a ready-made Automation,</span> <span class="ln">or tell your Worker to set up a custom one for&nbsp;you.</span></p></div>${closeUp("automation", "p-chat", viewAutomationRun, 720)}</section>
-<section class="mn-sec"><div class="copy"><h2>Or With Your Prompts</h2><p><span class="ln">Workers are full AI agents on the model you choose.</span> <span class="ln">They organize, research, draft documents, write code,</span> <span class="ln">and take on anything else you can think&nbsp;of.</span></p></div>${closeUp("ask", "p-chat", viewAsk, 620)}</section>
-<section class="mn-sec"><div class="copy"><h2>On the AI You Already Use</h2><p><span class="ln">Workers run on Claude Code, Codex, Antigravity, GitHub Copilot, or&nbsp;Pi,</span> <span class="ln">signed in the way you already&nbsp;are.</span> <span class="ln">Each brings its own tools, and AmpleFile adds Computer&nbsp;Control.</span></p></div>${closeUp("providers", "p-tools", viewProviders, 680)}</section>
-<section class="mn-sec"><div class="copy"><h2>Changes Are Tracked</h2><p><span class="ln">Open History in a Connected Folder to see what changed</span> <span class="ln">and restore an earlier version of your&nbsp;files.</span></p></div>${closeUp("history", "p-chat", viewHistory, 600)}</section>
-<section class="mn-sec" data-note><div class="copy"><h2>And Folders Can Stack</h2><p><span class="ln">Connect folders inside folders, as many as you like,</span> <span class="ln">and their Workers hand work to each&nbsp;other.</span></p></div>${closeUp("nested", "p-chat", viewNested, 520)}</section>
+<main class="mn-front mn-front-hero">
+<section class="mn-hero"><h1>A Smart File Explorer</h1><p class="mn-lede"><span class="ln">Browse your files as&nbsp;usual.</span> <span class="ln">Connect a folder, and it gets its own AI&nbsp;agent, called a&nbsp;Worker.</span></p><h2 class="mn-get">Download AmpleFile</h2><div class="mn-cta">${macBtn("mn-btn paper")}${winBtn("mn-btn paper")}${linuxBtn("mn-btn paper")}</div><p class="mn-facts"><span>Free and open source</span><span>Works with Claude Code, Codex, and&nbsp;more</span></p></section>
 </main>
 </div>
+${drawerMarkup(files)}
 <footer class="mn-end"><div class="mn-folder mn-end-folder"><div class="mn-back" aria-hidden="true"></div><div class="mn-tab" aria-hidden="true"></div>
-<div class="mn-front mn-end-front"><div><h2 class="mn-end-wm" aria-label="AmpleFile">${WORDMARK.replace('class="wm-dot"', 'class="wm-dot still"')}</h2><span class="mn-req">Apple silicon, macOS ${macMinimum} or later</span><span class="mn-req">Windows: from the Microsoft Store</span><span class="mn-req">Linux preview: x64, as a .deb, .rpm, or AppImage</span><span class="mn-req">On Fedora, the .rpm updates with the system’s software updates</span></div>
+<div class="mn-front mn-end-front"><div><h2 class="mn-end-wm" aria-label="AmpleFile">${WORDMARK.replace('class="wm-dot"', 'class="wm-dot still"')}</h2></div>
 <div class="mn-end-acts"><a class="mn-circ mac" href="${DL}" ${ext} data-dl="mac" aria-label="Download for Mac" title="Download for Mac">${APPLE}</a><a class="mn-circ win" href="${WIN}" ${ext} data-dl="windows" aria-label="Download for Windows" title="Download for Windows">${WINDOWS}</a><a class="mn-circ linux" href="${LINUX_REL}" ${ext} data-dl="linux" aria-label="Linux Preview" title="Linux Preview">${LINUX}</a><a class="mn-circ src" href="${SRC}" ${ext} aria-label="AmpleFile on GitHub" title="GitHub">${GITHUB}</a></div>
 <nav class="mn-links" aria-label="More"><a href="${REL}" ${ext}>Releases</a><a href="${DOCS}" ${ext}>Docs</a><a href="${CONTRIB}" ${ext}>Contribute</a><a href="${PRIV}" ${ext}>Privacy</a><a href="${LICENSE}" ${ext}>MIT License</a></nav></div></div></footer>
 </div>`;
