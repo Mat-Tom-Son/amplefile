@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import feedModule from "../scripts/mac-release-feed.cjs";
-import updateMetadata from "../scripts/mac-update-metadata.cjs";
+import { DRAWER_CSS, drawerScript } from "./drawer.mjs";
 import { newestLinuxPreview } from "./linux-preview.mjs";
 import { MN_CSS, mnMarkup } from "./manila.mjs";
 import * as VIEWS from "./views.mjs";
@@ -85,19 +85,20 @@ html.os-windows :is(.on-mac, .on-linux, .on-other):not(.on-windows) { display:no
 .shot.k-panel, .shot.is-crop { overflow:clip; border-radius:16px; }
 @container page (max-width: 640px) {
   .shot[class*="p-"] { overflow:clip; border-radius:14px; max-width:400px; margin-inline:auto; }
-  .shot.p-list { --cx:220; --cy:0; --cw:560; --ch:330; }
-  .shot.p-side { --cx:960; --cy:0; --cw:320; --ch:344 !important; max-width:320px; }
-  .shot.p-panel { --cx:960; --cy:0; --cw:320; --ch:620; }
-  .shot.p-chat { --cx:960; --cy:0; --cw:320; --ch:540; }
-  .shot.p-chat, .shot.p-panel { max-width:320px; }
-  /* The Settings page at a readable size: its name, the AI agent apps, and the image providers. */
-  .shot.p-tools { --cx:270; --cy:12; --cw:552; --ch:480 !important; }
-  .shot.p-tools :is(.mw-cursor, .mw-menu) { display:none !important; }
-  /* The folder area at a readable size: the tabs, the list, the search results, and the thumbnails; on Linux, below the title bar. */
-  .shot.p-fm { --cx:228; --cy:0; --cw:552; --ch:380 !important; }
-  html.os-linux .shot.p-fm { --cy:40; }
-  /* The whole window, so a phone sees what the app is before the close-ups. */
-  .shot.p-live, .shot.p-full { overflow:visible; border-radius:0; }
+  .shot.p-chat { --cx:960; --cw:320; }
+  /* The window as narrow as a phone: only the folder area, or only the Settings page, at a readable size. */
+  .shot.p-fm { --cw:430; }
+  .shot.p-tools { --cw:390; }
+  :is(.p-fm, .p-tools) .mw { width:100%; }
+  .p-fm :is(.mw-side, .mw-panel, .mw-tb > :nth-child(5), .mw-tb > :last-child), .p-tools :is(.mw-side, .mw-main, .mw-panel, .mw-dim, .mw-cursor, .se-nav, .se-pt) { display:none !important; }
+  .p-fm :is(.mw-cols, .mw-row) { grid-template-columns:minmax(0, 1fr) 76px; }
+  .p-fm :is(.mw-cols, .mw-row).sr { grid-template-columns:minmax(0, 1fr) minmax(0, 1.3fr); }
+  .p-fm :is(.mw-cols, .mw-row):not(.sr) > :nth-child(2), .p-fm :is(.mw-cols, .mw-row).sr > :nth-child(3) { display:none; }
+  .p-fm .mw-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  .shot.p-tools .mw[data-steps] .se.a-dlg { display:flex !important; inset:0; border-radius:0; box-shadow:none; animation:none; }
+  .p-tools .se-b { padding:0 14px; }
+  /* The whole window, so a phone sees what the app is before the folders. */
+  .shot.p-live { overflow:visible; border-radius:0; }
 }
 `;
 
@@ -110,7 +111,7 @@ const shot = (_name, cls, inner, extra = "") => `<div class="shot ${cls}${/\bnof
 const macBtn = (cls) => `<a class="${cls} mac" href="${DL}" ${ext} data-dl="mac" aria-label="Download for Mac" title="Download for Mac">${APPLE}<span>Mac</span></a>`;
 const winBtn = (cls) => `<a class="${cls} win" href="${WIN}" ${ext} data-dl="windows" aria-label="Download for Windows" title="Download for Windows">${WINDOWS}<span>Windows</span></a>`;
 const linuxBtn = (cls) => `<a class="${cls} linux" href="${LINUX_REL}" ${ext} data-dl="linux" aria-label="Linux Preview" title="Linux Preview">${LINUX}<span>Linux</span></a>`;
-const PAGE = mnMarkup({ macMinimum: updateMetadata.nativeMinimumMacVersion.macOS, shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views: VIEWS });
+const PAGE = mnMarkup({ shot, macBtn, winBtn, linuxBtn, MENUBAR_ICON, SRC, DL, REL, LINUX_REL, WIN, PRIV, DOCS, CONTRIB, LICENSE, ext, GITHUB, APPLE, LINUX, WINDOWS, WORDMARK, MARK, views: VIEWS });
 
 // ---------- Script ----------
 
@@ -165,99 +166,92 @@ const SCRIPT = `
   function setupScenes() {
     if (reduce) return;
     const HOLD = 4800;
-    const scenes = [...page.querySelectorAll(".mw[data-steps], .mb-pop[data-steps]")].filter((mw) => !mw.closest("[data-mirror]")).map((mw) => {
+    const scenes = [...page.querySelectorAll(".mw[data-steps], .mb-pop[data-steps]")].map((mw) => {
       const delays = mw.dataset.steps.split(",").map(Number);
       const n = delays.length;
-      // On a phone a section draws its view twice, the whole window above its close-up. Both are one scene: every step lands on both together.
-      const pair = mw.closest(".shots");
-      const roots = [mw, ...(pair ? pair.querySelectorAll("[data-mirror] .mw[data-steps]") : [])];
-      const cursorOf = (root) => root.querySelector(".mw-cursor");
-      const cursors = roots.map(cursorOf).filter(Boolean);
-      const box = pair || mw.closest(".shot") || mw;
+      const cursor = mw.querySelector(".mw-cursor");
+      const box = mw.closest(".shot") || mw;
       // A view in the folder's pinned top stays on screen while the front slides over it, so only the uncovered part counts.
       const under = !!mw.closest(".mn-head");
+      // A folder that the next one has slid over is off screen, so its view rests.
+      const file = mw.closest(".file"), over = file && file.nextElementSibling;
       const area = (under && mw.closest(".mn-paper")) || box;
       // state: idle (at the start), playing, or done (resting on the finished state)
       const st = { token: 0, vis: false, state: "idle", wait: 0, ticks: [] };
-      const home = (root) => { const cur = cursorOf(root); if (!cur) return; const [x, y] = (root.dataset.cursor || "50,90").split(",").map(Number); cur.style.left = x + "%"; cur.style.top = y + "%"; };
+      const home = () => { const [x, y] = (mw.dataset.cursor || "50,90").split(",").map(Number); cursor.style.left = x + "%"; cursor.style.top = y + "%"; };
       function reset() {
         st.token++; st.state = "idle"; clearTimeout(st.wait);
         st.ticks.forEach(clearInterval); st.ticks = [];
-        for (const root of roots) {
-          root.classList.add("no-anim");
-          for (let i = 1; i <= n; i++) root.classList.remove("s" + i);
-          root.querySelectorAll(".is-press").forEach((el) => el.classList.remove("is-press"));
-          root.querySelectorAll("[data-type]").forEach((t) => { t.textContent = ""; });
-          root.querySelectorAll("[data-tick]").forEach((t) => { t.textContent = t.dataset.tick0 ?? (t.dataset.tick0 = t.textContent === "0s" ? "0s" : ""); });
-          root.querySelectorAll("[data-stream]").forEach((el) => { el.classList.add("streaming"); el.querySelectorAll(".on").forEach((x) => x.classList.remove("on")); });
-          const cur = cursorOf(root);
-          if (cur) { cur.classList.remove("on", "down"); home(root); }
-          void root.offsetWidth;
-          root.classList.remove("no-anim");
-        }
+        mw.classList.add("no-anim");
+        for (let i = 1; i <= n; i++) mw.classList.remove("s" + i);
+        mw.querySelectorAll(".is-press").forEach((el) => el.classList.remove("is-press"));
+        mw.querySelectorAll("[data-type]").forEach((t) => { t.textContent = ""; });
+        mw.querySelectorAll("[data-tick]").forEach((t) => { t.textContent = t.dataset.tick0 ?? (t.dataset.tick0 = t.textContent === "0s" ? "0s" : ""); });
+        mw.querySelectorAll("[data-stream]").forEach((el) => { el.classList.add("streaming"); el.querySelectorAll(".on").forEach((x) => x.classList.remove("on")); });
+        if (cursor) { cursor.classList.remove("on", "down"); home(); }
+        void mw.offsetWidth;
+        mw.classList.remove("no-anim");
       }
-      function aim(root, el) {
-        const cur = cursorOf(root);
-        if (!cur) return;
-        const r = el.getBoundingClientRect(), m = root.getBoundingClientRect();
+      function aim(el) {
+        if (!cursor) return;
+        const r = el.getBoundingClientRect(), m = mw.getBoundingClientRect();
         if (!r.width || !m.width) return;
-        cur.style.left = ((r.left + Math.min(r.width / 2, 60) - m.left) / m.width * 100) + "%";
-        cur.style.top = ((r.top + r.height / 2 - m.top) / m.height * 100) + "%";
-        cur.classList.add("on");
+        cursor.style.left = ((r.left + Math.min(r.width / 2, 60) - m.left) / m.width * 100) + "%";
+        cursor.style.top = ((r.top + r.height / 2 - m.top) / m.height * 100) + "%";
+        cursor.classList.add("on");
       }
       const presses = [...mw.querySelectorAll("[data-press]")].map((el) => +el.dataset.press);
       const lastPress = presses.length ? Math.max(...presses) : 0;
-      const find = (selector) => roots.map((root) => root.querySelector(selector)).filter(Boolean);
       async function play(t) {
         st.state = "playing";
         const live = () => t === st.token;
         for (let k = 1; k <= n; k++) {
-          const targets = roots.map((root) => root.querySelector('[data-press="' + k + '"]'));
-          roots.forEach((root, i) => { if (targets[i]) aim(root, targets[i]); });
+          const target = mw.querySelector('[data-press="' + k + '"]');
+          if (target) aim(target);
           await sleep(delays[k - 1]); if (!live()) return;
-          if (targets[0]) {
-            targets.forEach((target) => { if (target) target.classList.add("is-press"); });
-            cursors.forEach((cur) => cur.classList.add("down"));
+          if (target) {
+            target.classList.add("is-press");
+            if (cursor) cursor.classList.add("down");
             await sleep(150); if (!live()) return;
-            targets.forEach((target) => { if (target) target.classList.remove("is-press"); });
-            cursors.forEach((cur) => cur.classList.remove("down"));
+            target.classList.remove("is-press");
+            if (cursor) cursor.classList.remove("down");
             // After its last click the pointer gets out of the way.
-            if (k === lastPress) setTimeout(() => { if (live()) cursors.forEach((cur) => cur.classList.remove("on")); }, 650);
+            if (k === lastPress) setTimeout(() => { if (live() && cursor) cursor.classList.remove("on"); }, 650);
           }
-          roots.forEach((root) => root.classList.add("s" + k));
+          mw.classList.add("s" + k);
           // Elapsed seconds, counted from this step
-          find('[data-tick="' + k + '"]').forEach((el) => { let count = 0; st.ticks.push(setInterval(() => { el.textContent = ++count + "s"; }, 1000)); });
+          mw.querySelectorAll('[data-tick="' + k + '"]').forEach((el) => { let count = 0; st.ticks.push(setInterval(() => { el.textContent = ++count + "s"; }, 1000)); });
           // A reply streams in word groups, as the app batches text per frame
-          const flows = find('[data-stream="' + k + '"]');
-          if (flows.length) {
-            const words = flows.map((flow) => [...flow.querySelectorAll(".w")]);
-            for (let i = 0; i < words[0].length;) {
+          const flow = mw.querySelector('[data-stream="' + k + '"]');
+          if (flow) {
+            const words = [...flow.querySelectorAll(".w")];
+            for (let i = 0; i < words.length;) {
               const g = 1 + ((i * 7) % 4);
-              for (let j = 0; j < g && i < words[0].length; j++, i++) words.forEach((ws, f) => { for (let p = ws[i]; p && p !== flows[f]; p = p.parentElement) p.classList.add("on"); });
+              for (let j = 0; j < g && i < words.length; j++, i++) for (let p = words[i]; p && p !== flow; p = p.parentElement) p.classList.add("on");
               await sleep(70 + ((i * 13) % 45)); if (!live()) return;
             }
-            flows.forEach((flow) => flow.classList.remove("streaming"));
+            flow.classList.remove("streaming");
           }
-          const typers = find('[data-type="' + k + '"]');
-          if (typers.length) {
-            cursors.forEach((cur) => cur.classList.remove("on"));
+          const typer = mw.querySelector('[data-type="' + k + '"]');
+          if (typer) {
+            if (cursor) cursor.classList.remove("on");
             await sleep(260); if (!live()) return;
-            const text = typers[0].dataset.text || "";
+            const text = typer.dataset.text || "";
             const per = Math.min(34, 1700 / Math.max(1, text.length));
-            for (let i = 0; i < text.length; i++) { typers.forEach((typer) => { typer.textContent = text.slice(0, i + 1); }); await sleep(per + ((i * 37) % 9)); if (!live()) return; }
+            for (let i = 0; i < text.length; i++) { typer.textContent = text.slice(0, i + 1); await sleep(per + ((i * 37) % 9)); if (!live()) return; }
           }
         }
-        if (cursors.length) { await sleep(900); if (!live()) return; cursors.forEach((cur) => cur.classList.remove("on")); }
+        if (cursor) { await sleep(900); if (!live()) return; cursor.classList.remove("on"); }
         st.state = "done";
         await sleep(HOLD); if (!live()) return;
         if (st.vis) replay();
       }
       async function replay() {
         const t = ++st.token;
-        roots.forEach((root) => root.classList.add("is-cut"));
+        mw.classList.add("is-cut");
         await sleep(240); if (t !== st.token) return;
         reset();
-        roots.forEach((root) => root.classList.remove("is-cut"));
+        mw.classList.remove("is-cut");
         st.wait = setTimeout(() => { if (st.vis && st.state === "idle") start(); }, 520);
       }
       function start() { if (st.state === "idle") play(++st.token); }
@@ -265,11 +259,11 @@ const SCRIPT = `
       const fr = { io: 0, hook: 0 };
       function seen(f) {
         if (f >= 0.4 && !st.vis) { st.vis = true; if (st.state === "idle") start(); else if (st.state === "done") replay(); }
-        else if (f < 0.06 && st.vis) { st.vis = false; roots.forEach((root) => root.classList.remove("is-cut")); reset(); }
+        else if (f < 0.06 && st.vis) { st.vis = false; mw.classList.remove("is-cut"); reset(); }
       }
       reset();
       const feel = (src, f) => { fr[src] = f; seen(Math.max(fr.io, fr.hook)); };
-      return { box, feel, under, area };
+      return { box, feel, under, area, file, over };
     });
     const byBox = new Map(scenes.map((s) => [s.box, s]));
     if ("IntersectionObserver" in window) {
@@ -279,14 +273,14 @@ const SCRIPT = `
         const h = Math.min(e.boundingClientRect.height, vh);
         s.feel("io", e.isIntersecting && h > 0 ? e.intersectionRect.height / h : 0);
       }), { threshold: [0, 0.03, 0.06, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1] });
-      scenes.forEach((s) => { if (!s.under) io.observe(s.box); });
+      scenes.forEach((s) => { if (!s.under && !s.file) io.observe(s.box); });
     }
     const front = page.querySelector(".mn-front");
     addHook((pr) => {
       const cover = front.getBoundingClientRect().top;
       scenes.forEach((s) => {
         const r = s.area.getBoundingClientRect();
-        const top = Math.max(r.top, pr.top, 0), bot = Math.min(r.bottom, pr.bottom, innerHeight, s.under ? cover : Infinity);
+        const top = Math.max(r.top, pr.top, 0), bot = Math.min(r.bottom, pr.bottom, innerHeight, s.under ? cover : s.over && s.over.matches(".file") ? s.over.getBoundingClientRect().top : Infinity);
         const h = Math.min(r.height, pr.height, innerHeight);
         s.feel("hook", h > 0 ? Math.max(0, bot - top) / h : 0);
       });
@@ -324,9 +318,9 @@ const SCRIPT = `
     if (!shown && !mnPop.hidden) setMnPop(false);
     if (!shown) closeMenus();
   });
-  const mnNote = page.querySelector(".mn-note"), mnCard = page.querySelector(".mn-card"), mnNest = page.querySelector("[data-note]");
+  const mnNote = page.querySelector(".mn-note"), mnNest = page.querySelector("[data-note]");
   // The note pops up once the views before the stacking section have cleared the corner it sits in, and tucks away
-  // again when one scrolls back under it, so it never covers them. Clicking it, or the icon it points to, puts it away for the visit.
+  // again when one scrolls back under it, so it never covers them. Its close button, or opening the Agent, puts it away for the visit.
   let mnNoteDone = false, mnNoteUp = false, mnNoteOut = 0;
   const showNote = (on) => {
     if (on === (mnNote.classList.contains("is-on") && !mnNote.classList.contains("is-gone"))) return;
@@ -345,7 +339,9 @@ const SCRIPT = `
     mnNoteUp = mnBar.classList.contains("is-shown") && pr.width >= 600 && clear < (mnNoteUp ? 48 : 8);
     if (!mnNoteDone) showNote(mnNoteUp && mnPop.hidden);
   });
-  mnCard.addEventListener("click", putNoteAway);
+  page.querySelector(".nt-x").addEventListener("click", putNoteAway);
+  // The note's button opens the Agent, as a click on the icon does.
+  page.querySelector(".nt-open").addEventListener("click", (e) => { e.stopPropagation(); mnIcon.click(); mnIcon.focus({ preventScroll: true }); });
   mnIcon.addEventListener("click", () => { putNoteAway(); closeMenus(); setMnPop(mnPop.hidden); });
   page.querySelectorAll("[data-top]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); page.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" }); }));
   page.addEventListener("keydown", (e) => {
@@ -417,16 +413,17 @@ const html = `<!doctype html>
 <script>${HEAD_SCRIPT}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Inter:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <style>
 ${SHELL_CSS}
 ${WINDOW_CSS}
 ${MN_CSS}
-</style>
+${DRAWER_CSS}</style>
 </head>
 <body>
 ${PAGE}
 <script>${SCRIPT}</script>
+<script>(${drawerScript})();</script>
 </body>
 </html>
 `;
